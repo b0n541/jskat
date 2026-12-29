@@ -1,5 +1,6 @@
 package org.jskat.gui.javafx.table
 
+import javafx.beans.property.SimpleBooleanProperty
 import javafx.geometry.Pos
 import javafx.geometry.Rectangle2D
 import javafx.scene.control.Button
@@ -16,16 +17,17 @@ import org.jskat.util.JSkatResourceBundle
 
 class DiscardPanel(
     private val tableName: String,
-    private val actions: Map<JSkatAction, AbstractJSkatAction>,
-    private val maxCardCount: Int
+    private val actions: Map<JSkatAction, AbstractJSkatAction>
 ) : StackPane() {
 
+    val canSubmit = SimpleBooleanProperty(true)
     private val cards = CardList()
     private val cardViews = HBox()
     private val pickUpSkatButton = BigActionButton.create(
         JSkatResourceBundle.INSTANCE.getString("pickUpSkat"), JSkatGraphicRepository.Icon.PLAY
     ) {
         (it.source as Button).isDisable = true
+        canSubmit.set(false)
         BigActionButton.dispatch(actions[JSkatAction.PICK_UP_SKAT], JSkatAction.PICK_UP_SKAT, it.source)
     }
     private val bitmaps = JSkatGraphicRepository.INSTANCE
@@ -51,43 +53,41 @@ class DiscardPanel(
 
     }
 
-    fun setSkat(skat: CardList) {
-        // This method is called when the SkatCardsPickedUpEvent is received
+    fun startDiscard() {
         userPickedUpSkat = true
+        pickUpSkatButton.isDisable = true
         announcePanel?.setUserPickedUpSkat(true)
+        setSkat(CardList())
+    }
+
+    fun setSkat(skat: CardList) {
         children.setAll(cardViews)
         cards.clear()
         cards.addAll(skat)
         updateView()
     }
 
-    fun clearSkat() {
-        cards.clear()
+    fun addCard(card: Card): Boolean {
+        if (cards.size() >= 2 || card in cards) return false
+        cards.add(card)
         updateView()
+        return true
     }
 
-    fun addCard(card: Card) {
-        if (cards.size() < maxCardCount) {
-            cards.add(card)
-            updateView()
-        }
-    }
-
-    fun removeCard(card: Card) {
-        cards.remove(card)
+    fun removeCard(card: Card): Boolean {
+        if (!cards.remove(card)) return false
         updateView()
+        return true
     }
 
     fun resetPanel() {
         userPickedUpSkat = false
+        announcePanel?.setUserPickedUpSkat(false)
+        canSubmit.set(true)
         cards.clear()
         updateView()
         pickUpSkatButton.isDisable = false
         children.clear()
-    }
-
-    fun isHandFull(): Boolean {
-        return cards.size() == maxCardCount
     }
 
     fun setAnnouncePanel(announcePanel: GameAnnouncePanel) {
@@ -101,6 +101,7 @@ class DiscardPanel(
     }
 
     private fun updateView() {
+        if (userPickedUpSkat) canSubmit.set(cards.size() == 2)
         cardViews.children.clear()
         for (card in cards) {
             val cardView = ImageView(bitmaps.getCardImageFX(card)).apply {

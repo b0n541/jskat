@@ -9,8 +9,6 @@ import javafx.scene.layout.Region
 import javafx.scene.paint.Color
 import org.jskat.control.gui.action.JSkatAction
 import org.jskat.gui.action.AbstractJSkatAction
-import org.jskat.util.Card
-import org.jskat.util.CardList
 import org.jskat.util.GameType
 
 class DeclaringContextPanel(
@@ -19,12 +17,11 @@ class DeclaringContextPanel(
     newUserPanel: JSkatUserPanel
 ) : GridPane() {
 
-    private val discardPanel = DiscardPanel(tableName, actions, 2)
+    internal val discardPanel = DiscardPanel(tableName, actions)
     private val announcePanel = GameAnnouncePanel(actions, newUserPanel, discardPanel)
 
     val announceActionControl get() = announcePanel.announceActionControl
     val pickUpActionControl get() = discardPanel.pickUpActionControl
-    val replaySkatPanel get() = discardPanel
 
     init {
         style = "-fx-background-color: transparent;"
@@ -54,22 +51,6 @@ class DeclaringContextPanel(
     fun resetPanel() {
         discardPanel.resetPanel()
         announcePanel.resetPanel()
-    }
-
-    fun removeCard(card: Card) {
-        discardPanel.removeCard(card)
-    }
-
-    fun isHandFull(): Boolean {
-        return discardPanel.isHandFull()
-    }
-
-    fun addCard(card: Card) {
-        discardPanel.addCard(card)
-    }
-
-    fun setSkat(skat: CardList) {
-        discardPanel.setSkat(skat)
     }
 
     fun setReplaySkatPresentation(isPresented: Boolean) = discardPanel.setReplaySkatPresentation(isPresented)

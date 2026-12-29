@@ -24,7 +24,7 @@ class SchieberamschContextPanelTest {
     fun `creates every shared action with the big action button factory`() {
         onFxThread {
             val actions = actionMap()
-            val panel = SchieberamschContextPanel("local", actions, JSkatUserPanel("local", 10, false, actions), 4)
+            val panel = SchieberamschContextPanel("local", actions)
 
             assertThat(panel.grandHandActionControl.styleClass).contains(BigActionButton.STYLE_CLASS)
             assertThat(panel.schieberamschActionControl.styleClass).contains(BigActionButton.STYLE_CLASS)
