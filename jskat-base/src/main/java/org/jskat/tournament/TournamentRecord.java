@@ -1,0 +1,101 @@
+package org.jskat.tournament;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.jskat.util.Card;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.AbstractCollection;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
+
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+
+record TournamentRecord(int formatVersion, String presetId, int presetVersion, List<EntrantIdentity> entrants,
+                        int dealCount, int workers, PackedDeals deals) {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int FORMAT = 1;
+
+    TournamentRecord {
+        entrants = List.copyOf(entrants);
+        if (formatVersion != FORMAT || deals.size() != dealCount) {
+            throw new IllegalArgumentException("Invalid tournament format or deal count");
+        }
+        TournamentWorkload.preview(entrants, dealCount, workers);
+    }
+
+    static TournamentRecord create(Path folder, List<EntrantIdentity> ids, int count, int workers,
+                                   Supplier<Deal> generator) throws IOException {
+        var deals = new PackedDeals();
+        for (int i = 1; i <= count; i++) {
+            deals.add(new NumberedDeal(i, generator.get()));
+        }
+        var record = new TournamentRecord(FORMAT, TournamentGame.PRESET_ID, TournamentGame.PRESET_VERSION,
+                ids, count, workers, deals);
+        try (var output = Files.newOutputStream(folder.resolve("tournament.json"), CREATE_NEW)) {
+            JSON.writeValue(output, record);
+        }
+        return record;
+    }
+
+    static TournamentRecord read(Path folder) throws IOException {
+        try (var input = Files.newInputStream(folder.resolve("tournament.json"))) {
+            return JSON.readValue(input, TournamentRecord.class);
+        }
+    }
+
+    record NumberedDeal(int number, Deal cards) {}
+
+    /** Jackson streams one numbered deal at a time through this collection.
+     * Only the in-memory representation uses ordinals. Disk stores card names. */
+    static final class PackedDeals extends AbstractCollection<NumberedDeal> {
+        private static final Card[] CARDS = Card.values();
+        private static final int CHUNK = 4096;
+        private final List<byte[]> chunks = new ArrayList<>();
+        private int size;
+
+        @Override public int size() {
+            return size;
+        }
+
+        @Override public boolean add(NumberedDeal next) {
+            if (next.number() != size + 1 || size >= TournamentWorkload.MAX_GAMES / 6) {
+                throw new IllegalArgumentException("Invalid deal number " + next.number());
+            }
+            if (size % CHUNK == 0) {
+                chunks.add(new byte[CHUNK * 32]);
+            }
+            var deal = next.cards();
+            int offset = size % CHUNK * 32;
+            var packed = chunks.getLast();
+            for (var hand : List.of(deal.forehand(), deal.middlehand(), deal.rearhand(), deal.skat())) {
+                for (var card : hand) {
+                    packed[offset++] = (byte) card.ordinal();
+                }
+            }
+            size++;
+            return true;
+        }
+
+        Deal get(int number) {
+            int index = number - 1;
+            var packed = chunks.get(index / CHUNK);
+            int offset = index % CHUNK * 32;
+            var cards = new Card[32];
+            for (int i = 0; i < cards.length; i++) {
+                cards[i] = CARDS[packed[offset + i]];
+            }
+            var deck = Arrays.asList(cards);
+            return new Deal(deck.subList(0, 10), deck.subList(10, 20), deck.subList(20, 30), deck.subList(30, 32));
+        }
+
+        @Override public Iterator<NumberedDeal> iterator() {
+            return IntStream.rangeClosed(1, size).mapToObj(i -> new NumberedDeal(i, get(i))).iterator();
+        }
+    }
+}

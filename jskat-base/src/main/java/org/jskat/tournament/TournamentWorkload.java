@@ -9,7 +9,7 @@ import java.util.HashSet;
 import java.util.OptionalLong;
 
 public final class TournamentWorkload {
-    private static final long MAX_GAMES = 10_000_000;
+    static final long MAX_GAMES = 10_000_000;
     private static final long RESERVE_BYTES = 100L * 1024 * 1024;
     private static final long BYTES_PER_DEAL = 512;
     private static final long BYTES_PER_GAME = 256;
