@@ -6,11 +6,15 @@ import static org.mockito.Mockito.*;
 import ai.onnxruntime.*;
 
 import org.jskat.ai.ml.*;
+import org.jskat.util.Card;
+import org.jskat.util.CardList;
+import org.jskat.util.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Native session API is the external resource boundary; real player construction owns it. */
 class TournamentNativeOwnershipTest {
@@ -118,7 +122,7 @@ class TournamentNativeOwnershipTest {
                     .createSession(anyString(), any(OrtSession.SessionOptions.class));
             try (var pool = nativePool(List.of(entry), 1, env)) {
                 var seats =
-                        org.jskat.util.Player.getOrderedList().stream()
+                        Player.getOrderedList().stream()
                                 .map(seat -> new TournamentSeat(seat, id, 42))
                                 .toList();
                 var firstGame =
@@ -127,15 +131,15 @@ class TournamentNativeOwnershipTest {
                                 0,
                                 "block",
                                 seats,
-                                Arrays.asList(org.jskat.util.Card.values()),
+                                Arrays.asList(Card.values()),
                                 1);
                 var first = pool.acquire(firstGame, CancellationToken.NONE);
                 try {
                     first.players()
                             .getFirst()
                             .takeCards(
-                                    new org.jskat.util.CardList(
-                                            Arrays.asList(org.jskat.util.Card.values())
+                                    new CardList(
+                                            Arrays.asList(Card.values())
                                                     .subList(0, 10)));
                     first.players().getFirst().bidMore(18);
                 } finally {
@@ -147,14 +151,14 @@ class TournamentNativeOwnershipTest {
                                 0,
                                 "block",
                                 seats,
-                                Arrays.asList(org.jskat.util.Card.values()),
+                                Arrays.asList(Card.values()),
                                 1);
                 try (var second = pool.acquire(secondGame, CancellationToken.NONE)) {
                     second.players()
                             .getFirst()
                             .takeCards(
-                                    new org.jskat.util.CardList(
-                                            Arrays.asList(org.jskat.util.Card.values())
+                                    new CardList(
+                                            Arrays.asList(Card.values())
                                                     .subList(0, 10)));
                     second.players().getFirst().bidMore(18);
                     assertThat(second.fallbacks())
@@ -180,9 +184,9 @@ class TournamentNativeOwnershipTest {
     void repeatedNativePlayerEvictionNeverExceedsTwelveSessionsPerWorkerAndClosesEverything() throws Exception {
         models();
         var env = mock(OrtEnvironment.class);
-        var live = new java.util.concurrent.atomic.AtomicInteger();
-        var peak = new java.util.concurrent.atomic.AtomicInteger();
-        var created = new java.util.concurrent.atomic.AtomicInteger();
+        var live = new AtomicInteger();
+        var peak = new AtomicInteger();
+        var created = new AtomicInteger();
         var entries = new ArrayList<ResolvedTournamentCompetitor>();
         var artifacts = ModelManager.REQUIRED_MODEL_FILES.stream().map(name -> new TournamentArtifact(name, 0,
                 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")).toList();
@@ -207,8 +211,8 @@ class TournamentNativeOwnershipTest {
                         for (int worker = 0; worker < 3; worker++) {
                             var id = entries.get(round % entries.size()).requested().id();
                             var game = new ScheduledTournamentGame("game-" + round + "-" + worker, 0, "block",
-                                    org.jskat.util.Player.getOrderedList().stream().map(seat -> new TournamentSeat(seat, id, 42)).toList(),
-                                    Arrays.asList(org.jskat.util.Card.values()), 1);
+                                    Player.getOrderedList().stream().map(seat -> new TournamentSeat(seat, id, 42)).toList(),
+                                    Arrays.asList(Card.values()), 1);
                             leases.add(pool.acquire(game, CancellationToken.NONE));
                             assertThat(live.get()).isLessThanOrEqualTo(36);
                         }

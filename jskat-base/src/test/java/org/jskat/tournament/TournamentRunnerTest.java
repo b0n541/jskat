@@ -2,15 +2,22 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 import org.jskat.player.JSkatPlayer;
 import org.junit.jupiter.api.*;
 
+import java.io.IOException;
 import java.lang.reflect.*;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
+import java.util.function.Consumer;
 
 class TournamentRunnerTest {
     private static final TournamentBuildIdentity BUILD =
@@ -50,9 +57,9 @@ class TournamentRunnerTest {
     private TournamentService.Players players(
             ResolvedTournamentConfiguration config,
             int workers,
-            java.util.function.Consumer<String> callback,
+            Consumer<String> callback,
             boolean releaseFailure,
-            java.util.function.Consumer<Void> cleanup) {
+            Consumer<Void> cleanup) {
         var pool = new TournamentPlayerPool(config.competitors(), workers);
         return new TournamentService.Players() {
             public TournamentService.Lease acquire(
@@ -143,7 +150,7 @@ class TournamentRunnerTest {
         }
         var ownerPath = config.output().absolute().resolve("lock-owner.json");
         var owner = TournamentRecords.decode(Files.readAllBytes(ownerPath), runId, "lock-owner");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) owner).put("released", false).put("releasedAt", "");
+        ((ObjectNode) owner).put("released", false).put("releasedAt", "");
         Files.write(ownerPath, TournamentRecords.encode(runId, "lock-owner", owner));
         var denied = normal().run(config, new TournamentInvocation(TournamentInvocation.Action.RESUME, false),
                 TournamentSessionOptions.defaults(), CancellationToken.NONE, p -> {});
@@ -166,17 +173,17 @@ class TournamentRunnerTest {
         var owners = new AtomicInteger();
         var io =
                 new TournamentPublicationIO() {
-                    public void forceFile(java.nio.channels.FileChannel file)
-                            throws java.io.IOException {
+                    public void forceFile(FileChannel file)
+                            throws IOException {
                         LOCAL.forceFile(file);
                     }
 
-                    public void forceDirectory(Path directory) throws java.io.IOException {
+                    public void forceDirectory(Path directory) throws IOException {
                         LOCAL.forceDirectory(directory);
                     }
 
                     public void atomicMove(Path temporary, Path target, boolean replace)
-                            throws java.io.IOException {
+                            throws IOException {
                         if (target.getFileName().toString().equals("lock-owner.json")
                                 && owners.incrementAndGet() == 2)
                             throw new AssertionError("owner release failed");
@@ -205,17 +212,17 @@ class TournamentRunnerTest {
             throws Exception {
         var io =
                 new TournamentPublicationIO() {
-                    public void forceFile(java.nio.channels.FileChannel file)
-                            throws java.io.IOException {
+                    public void forceFile(FileChannel file)
+                            throws IOException {
                         LOCAL.forceFile(file);
                     }
 
-                    public void forceDirectory(Path directory) throws java.io.IOException {
+                    public void forceDirectory(Path directory) throws IOException {
                         LOCAL.forceDirectory(directory);
                     }
 
                     public void atomicMove(Path temporary, Path target, boolean replace)
-                            throws java.io.IOException {
+                            throws IOException {
                         if (target.getParent().getFileName().toString().equals("diagnostics"))
                             throw new AssertionError("diagnostic publication failed");
                         LOCAL.atomicMove(temporary, target, replace);
@@ -253,7 +260,7 @@ class TournamentRunnerTest {
         assertThat(
                         new String(
                                 verification.reports().orElseThrow().exports().get("summary.json"),
-                                java.nio.charset.StandardCharsets.UTF_8))
+                                StandardCharsets.UTF_8))
                 .contains("FAILED");
     }
 
@@ -493,7 +500,7 @@ class TournamentRunnerTest {
             }
             public TournamentReports.Report calculate(ResolvedTournamentConfiguration c,
                     List<ScheduledTournamentGame> s, DurableTournamentRunStore.CommittedSet set,
-                    String history, com.fasterxml.jackson.databind.JsonNode metadata) {
+                    String history, JsonNode metadata) {
                 throw new AssertionError("No reports should be calculated");
             }
         };
@@ -931,21 +938,21 @@ class TournamentRunnerTest {
         var once = new AtomicBoolean();
         var io =
                 new TournamentPublicationIO() {
-                    public void forceFile(java.nio.channels.FileChannel file)
-                            throws java.io.IOException {
+                    public void forceFile(FileChannel file)
+                            throws IOException {
                         LOCAL.forceFile(file);
                     }
 
-                    public void forceDirectory(Path directory) throws java.io.IOException {
+                    public void forceDirectory(Path directory) throws IOException {
                         LOCAL.forceDirectory(directory);
                     }
 
                     public void atomicMove(Path temporary, Path target, boolean replace)
-                            throws java.io.IOException {
+                            throws IOException {
                         LOCAL.atomicMove(temporary, target, replace);
                         if (target.getParent().getFileName().toString().equals("games")
                                 && once.compareAndSet(false, true))
-                            throw new java.io.IOException("uncertain game commit");
+                            throw new IOException("uncertain game commit");
                     }
                 };
         var service =
@@ -1033,7 +1040,7 @@ class TournamentRunnerTest {
                 CanonicalJson.parse(
                         new String(
                                 result.reports().orElseThrow().exports().get("summary.json"),
-                                java.nio.charset.StandardCharsets.UTF_8));
+                                StandardCharsets.UTF_8));
         assertThat(summary.path("reproducible").asBoolean()).isFalse();
         assertThat(summary.path("inferenceFallbacks")).hasSize(1);
         assertThat(

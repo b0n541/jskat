@@ -1,10 +1,13 @@
 package org.jskat.tournament;
 
-import ch.qos.logback.classic.*;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.turbo.TurboFilter;
 import ch.qos.logback.core.spi.FilterReply;
 
-import org.slf4j.*;
+import org.slf4j.LoggerFactory;
+import org.slf4j.Marker;
 
 /** Filters only explicitly scoped tournament threads; ordinary games retain their logger policy. */
 final class TournamentLogging implements AutoCloseable {
@@ -17,7 +20,7 @@ final class TournamentLogging implements AutoCloseable {
                         @Override
                         public FilterReply decide(
                                 Marker marker,
-                                ch.qos.logback.classic.Logger logger,
+                                Logger logger,
                                 Level level,
                                 String format,
                                 Object[] args,

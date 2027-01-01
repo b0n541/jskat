@@ -2,8 +2,10 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
@@ -11,7 +13,7 @@ class DurableTournamentRunStoreTest {
     @Test
     void unsupportedTmpfsFailsBeforeResolverAndNeverPublishesReady() throws Exception {
         Path parent = Files.createTempDirectory("tournament-unsupported-");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
+        Assumptions.assumeTrue(
                 !Files.getFileStore(parent).type().equals("ext4"),
                 "This fixture requires an unsupported temporary filesystem");
         Path output = parent.resolve("run");
@@ -44,7 +46,7 @@ class DurableTournamentRunStoreTest {
                                                 "a".repeat(40), Optional.empty()),
                                         null,
                                         () -> false))
-                .isInstanceOf(java.io.IOException.class)
+                .isInstanceOf(IOException.class)
                 .hasMessageContaining("Unsupported filesystem");
         assertThat(Files.exists(output.resolve("ready.json"))).isFalse();
     }
@@ -53,7 +55,7 @@ class DurableTournamentRunStoreTest {
     void readyRunResumesOnlyRetainedInputsAndRejectsLiveLockAndTampering() throws Exception {
         Path parent = TournamentStoreDurabilityTest.RUNS;
         Files.createDirectories(parent);
-        org.junit.jupiter.api.Assumptions.assumeTrue(
+        Assumptions.assumeTrue(
                 Files.getFileStore(parent).type().equals("ext4"),
                 "Set JSKAT_TOURNAMENT_EXT4_TEST_ROOT for ext4 acceptance");
         Path output = parent.resolve("store-" + UUID.randomUUID());

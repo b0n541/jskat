@@ -5,6 +5,9 @@ import org.jskat.tournament.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -82,8 +85,8 @@ class TournamentEntryTest {
     }
 
     /** Separate app JVMs exercise registry construction, pool reuse, durable reports and signal hooks. */
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void freshJvmWorkersAndVerboseResumeReproduceEveryRetainedSemanticResult(boolean modelBacked) throws Exception {
         var sequentialRoot = root(); var parallelRoot = root(); var resumedRoot = root();
         var sequential = config(sequentialRoot, 3); var parallel = config(parallelRoot, 3); var resumed = config(resumedRoot, 3);
@@ -136,7 +139,7 @@ class TournamentEntryTest {
             game.remove(List.of("attemptId", "sessionId", "inputDigest"));
             games.add(game);
         }
-        var summary = (ObjectNode) CanonicalJson.parse(new String(verified.reports().orElseThrow().exports().get("summary.json"), java.nio.charset.StandardCharsets.UTF_8));
+        var summary = (ObjectNode) CanonicalJson.parse(new String(verified.reports().orElseThrow().exports().get("summary.json"), StandardCharsets.UTF_8));
         assertThat(summary.path("reproducible").asBoolean()).isTrue();
         assertThat(summary.path("ratingParameters").path("bootstrapReplicates").asInt()).isEqualTo(5000);
         assertThat(summary.path("includedEpochs").size()).isEqualTo(3);
@@ -226,8 +229,8 @@ class TournamentEntryTest {
         assertThat(actual).containsExactlyElementsOf(issues.stream().map(i -> i.severity() + " " + i.code() + " " + i.path() + ": " + i.message()).toList());
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"TERM", "INT"})
+    @ParameterizedTest
+    @ValueSource(strings = {"TERM", "INT"})
     void signalsDrainAdmittedGamesAndPublishTerminalStatus(String signal) throws Exception {
         Assumptions.assumeTrue(System.getProperty("os.name").equals("Linux"));
         var directory = root(); var config = config(directory, 1000);

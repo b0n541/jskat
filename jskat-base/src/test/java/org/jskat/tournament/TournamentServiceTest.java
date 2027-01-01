@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 
 class TournamentServiceTest {
     @TempDir Path directory;
@@ -73,7 +75,7 @@ class TournamentServiceTest {
         assertThatThrownBy(
                         () ->
                                 new TournamentSessionOptions(
-                                        Integer.MAX_VALUE, false, java.time.Duration.ofSeconds(60)))
+                                        Integer.MAX_VALUE, false, Duration.ofSeconds(60)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -101,7 +103,7 @@ class TournamentServiceTest {
                         () ->
                                 new TournamentService()
                                         .validateNew(configuration(output), () -> true))
-                .isInstanceOf(java.util.concurrent.CancellationException.class);
+                .isInstanceOf(CancellationException.class);
         assertThat(Files.exists(output)).isFalse();
     }
 

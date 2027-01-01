@@ -1,11 +1,18 @@
 package org.jskat.tournament;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TournamentCommandTest {
-    @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory;
+    @TempDir Path directory;
     @Test void rejectsMalformedControlsWithoutReadingConfiguration() {
         for (String[] args : new String[][] {
                 {"--resume"}, {"--tournament", "missing.json", "--recover-stale-lock"},
@@ -21,7 +28,7 @@ class TournamentCommandTest {
         }
     }
     @Test void printsEverySharedConfigurationIssueInStablePathOrder() throws Exception {
-        var config = java.nio.file.Files.writeString(directory.resolve("invalid.json"), "{\"schemaVersion\":2,\"epochs\":1.5,\"unknown\":true}");
+        var config = Files.writeString(directory.resolve("invalid.json"), "{\"schemaVersion\":2,\"epochs\":1.5,\"unknown\":true}");
         var errors = new ByteArrayOutputStream();
         var output = new ByteArrayOutputStream();
         int exit = new TournamentCommand().execute(new String[]{"--tournament", config.toString()}, new PrintStream(output), new PrintStream(errors));
@@ -36,8 +43,8 @@ class TournamentCommandTest {
         var bytes = new ByteArrayOutputStream();
         var display = new TournamentCommand.ProgressOutput(new PrintStream(bytes), false);
         for (int i = 0; i < 10; i++) {
-            var metrics = new TournamentMetrics(i, java.time.Duration.ofMillis(i * 10), 10,
-                    java.util.Optional.empty(), java.util.List.of(), java.util.Optional.of(java.util.UUID.randomUUID()), java.util.Optional.empty());
+            var metrics = new TournamentMetrics(i, Duration.ofMillis(i * 10), 10,
+                    Optional.empty(), List.of(), Optional.of(UUID.randomUUID()), Optional.empty());
             display.onProgress(new TournamentProgress(TournamentProgress.State.RUNNING, 60, i, i, 0, i / 6, false, true, "Epoch reports published", metrics));
         }
         assertThat(bytes.toString().lines().count()).isEqualTo(1);

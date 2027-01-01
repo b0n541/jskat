@@ -2,11 +2,13 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.jskat.util.GameType;
 import org.jskat.util.Player;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.Stream;
 
 class TournamentReportsTest {
     final UUID a = UUID.fromString("11111111-1111-4111-8111-111111111111"),
@@ -93,7 +95,7 @@ class TournamentReportsTest {
         var snapshots = List.of(
                 List.of(results.get(7)),
                 results.subList(6, 12),
-                java.util.stream.Stream.concat(results.subList(6, 12).stream(), results.subList(0, 1).stream()).toList(),
+                Stream.concat(results.subList(6, 12).stream(), results.subList(0, 1).stream()).toList(),
                 results,
                 results.subList(6, 12));
         var epochs = List.of(List.<Long>of(), List.of(1L), List.of(1L), List.of(0L, 1L), List.of(1L));
@@ -162,7 +164,7 @@ class TournamentReportsTest {
                             true,
                             18,
                             new TournamentContract(
-                                    org.jskat.util.GameType.DIAMONDS, false, false, false, false),
+                                    GameType.DIAMONDS, false, false, false, false),
                             Map.of(Player.FOREHAND, 60, Player.MIDDLEHAND, 40, Player.REARHAND, 20),
                             Map.of(Player.FOREHAND, 5, Player.MIDDLEHAND, 3, Player.REARHAND, 2));
             games.add(
@@ -255,7 +257,7 @@ class TournamentReportsTest {
                                     true,
                                     18,
                                     new TournamentContract(
-                                            org.jskat.util.GameType.DIAMONDS,
+                                            GameType.DIAMONDS,
                                             false,
                                             false,
                                             false,

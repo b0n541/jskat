@@ -1,5 +1,7 @@
 package org.jskat.gui.javafx.tournament
 
+import javafx.collections.ListChangeListener
+import javafx.scene.Scene
 import javafx.scene.control.TableView
 import org.jskat.gui.javafx.JavaFxTestSupport
 import org.jskat.gui.javafx.onFxThread
@@ -18,9 +20,9 @@ class TournamentPresentationTest {
         val panel = onFxThread {
             val owner = TournamentController()
             TournamentPanel(owner).apply {
-                javafx.scene.Scene(this, 1200.0, 900.0); applyCss(); layout()
+                Scene(this, 1200.0, 900.0); applyCss(); layout()
                 val table = lookup("#tournament-leaderboard") as TableView<*>
-                table.items.addListener(javafx.collections.ListChangeListener { if (table.items.size == 2) displayed.countDown() })
+                table.items.addListener(ListChangeListener { if (table.items.size == 2) displayed.countDown() })
                 owner.execute { _, observer ->
                     val json = """{"provisional":true,"reproducible":false,"hasRatedEvidence":true,"leaderboard":[{"rank":1,"name":"A","implementation":"random","rating":1510.25,"interval":null,"intervalUnavailableReason":"fewer-than-two-complete-epochs"},{"rank":2,"name":"B","implementation":"algorithmic","rating":1489.75,"interval":[1400,1550]}]}"""
                     observer.onProgress(TournamentProgress(TournamentProgress.State.RUNNING,12,6,6,0,1,false,false,"Ratings published",

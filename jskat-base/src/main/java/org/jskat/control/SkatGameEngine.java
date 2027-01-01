@@ -12,9 +12,14 @@ import org.jskat.util.rule.SkatRuleFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Controls a skat game.
@@ -31,8 +36,8 @@ public class SkatGameEngine {
     private final RulesPolicy policy;
     protected final Presentation presentation;
     private final boolean strict;
-    private final java.util.function.Consumer<SkatGameEvent> moves;
-    private final java.util.function.BiConsumer<String,String> facts;
+    private final Consumer<SkatGameEvent> moves;
+    private final BiConsumer<String,String> facts;
     private SkatRule rules;
 
     /**
@@ -48,8 +53,8 @@ public class SkatGameEngine {
      */
     public SkatGameEngine(RulesPolicy policy, List<JSkatPlayer> players, Presentation presentation,
                           boolean strict, boolean resetPlayers,
-                          java.util.function.Consumer<SkatGameEvent> moves,
-                          java.util.function.BiConsumer<String,String> facts) {
+                          Consumer<SkatGameEvent> moves,
+                          BiConsumer<String,String> facts) {
         this.policy = policy;
         this.variant = policy.variant();
         this.presentation = presentation;
@@ -57,7 +62,7 @@ public class SkatGameEngine {
         this.moves = moves;
         this.facts = facts;
         data = new SkatGameData();
-        player = new java.util.EnumMap<>(Player.class);
+        player = new EnumMap<>(Player.class);
         for (Player seat : Player.getOrderedList()) {
             JSkatPlayer instance = players.get(seat.getOrder());
             player.put(seat, instance);
@@ -105,7 +110,7 @@ public class SkatGameEngine {
                 contract.ouvert(), new CardList(contract.ouvertCards()));
     }
     private static boolean sameCards(CardList a, CardList b) {
-        java.util.Set<Card> left = new java.util.HashSet<>(), right = new java.util.HashSet<>();
+        Set<Card> left = new HashSet<>(), right = new HashSet<>();
         a.forEach(left::add); b.forEach(right::add);
         return left.size() == 10 && a.size() == 10 && left.equals(right);
     }

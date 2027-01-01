@@ -1,14 +1,19 @@
 package org.jskat.tournament;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.*;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.util.HexFormat;
+import java.util.TreeMap;
 
 /**
  * Version one: NFC UTF-8, lexicographic object keys, compact JSON, plain normalized finite
@@ -17,18 +22,10 @@ import java.util.HexFormat;
 public final class CanonicalJson {
     private static final ObjectMapper JSON =
             new ObjectMapper()
-                    .enable(
-                            com.fasterxml.jackson.core.JsonParser.Feature
-                                    .STRICT_DUPLICATE_DETECTION)
-                    .enable(
-                            com.fasterxml.jackson.databind.DeserializationFeature
-                                    .USE_BIG_DECIMAL_FOR_FLOATS)
-                    .enable(
-                            com.fasterxml.jackson.databind.DeserializationFeature
-                                    .FAIL_ON_TRAILING_TOKENS)
-                    .enable(
-                            com.fasterxml.jackson.databind.SerializationFeature
-                                    .WRITE_BIGDECIMAL_AS_PLAIN);
+                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN);
 
     private CanonicalJson() {}
 
@@ -41,7 +38,7 @@ public final class CanonicalJson {
             JsonNode value = JSON.readTree(text);
             if (value == null) throw new IllegalArgumentException("Empty JSON payload");
             return normalize(value);
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalArgumentException("Invalid canonical JSON payload", e);
         }
     }
@@ -49,7 +46,7 @@ public final class CanonicalJson {
     public static String encode(JsonNode value) {
         try {
             return JSON.writeValueAsString(normalize(value));
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalArgumentException("Cannot encode canonical JSON", e);
         }
     }
@@ -73,7 +70,7 @@ public final class CanonicalJson {
     private static JsonNode normalize(JsonNode node) {
         if (node.isObject()) {
             var result = object();
-            var values = new java.util.TreeMap<String, JsonNode>();
+            var values = new TreeMap<String, JsonNode>();
             node.fields()
                     .forEachRemaining(
                             entry -> {

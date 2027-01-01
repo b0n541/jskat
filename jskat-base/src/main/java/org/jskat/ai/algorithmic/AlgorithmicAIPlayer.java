@@ -2,6 +2,7 @@ package org.jskat.ai.algorithmic;
 
 import org.jskat.ai.AbstractAIPlayer;
 import org.jskat.data.GameContract;
+import org.jskat.data.SkatGameData;
 import org.jskat.player.ImmutablePlayerKnowledge;
 import org.jskat.util.Card;
 import org.jskat.util.CardList;
@@ -138,7 +139,7 @@ public class AlgorithmicAIPlayer extends AbstractAIPlayer {
     public CardList getCardsToDiscard() {
         // Before the declarer announces a standard contract the game type is still unknown.
         // The DISCARDING phase distinguishes this from Schieberamsch.
-        if (knowledge.getGameState() == org.jskat.data.SkatGameData.GameState.DISCARDING
+        if (knowledge.getGameState() == SkatGameData.GameState.DISCARDING
                 && knowledge.getGameType() == null) {
             if (bidEvaluator == null) bidEvaluator = new BidEvaluator(knowledge.getOwnCards());
             aiPlayer = new AlgorithmicSinglePlayer(this);

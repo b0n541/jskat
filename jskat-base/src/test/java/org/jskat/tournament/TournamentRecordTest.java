@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 class TournamentRecordTest {
@@ -18,9 +19,9 @@ class TournamentRecordTest {
         assertThatThrownBy(
                         () ->
                                 TournamentRecords.decode(
-                                        new String(encoded, java.nio.charset.StandardCharsets.UTF_8)
+                                        new String(encoded, StandardCharsets.UTF_8)
                                                 .replace("\"answer\":42", "\"answer\":43")
-                                                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                                .getBytes(StandardCharsets.UTF_8),
                                         run,
                                         "test"))
                 .hasMessageContaining("checksum");

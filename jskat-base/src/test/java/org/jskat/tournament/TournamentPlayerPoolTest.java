@@ -2,12 +2,21 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.jskat.ai.algorithmic.AlgorithmicAIPlayer;
+import org.jskat.ai.rnd.AIPlayerRND;
+import org.jskat.player.JSkatPlayer;
 import org.jskat.util.*;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,7 +45,7 @@ class TournamentPlayerPoolTest {
                     constructing.countDown();
                     assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 }
-                return new org.jskat.ai.rnd.AIPlayerRND();
+                return new AIPlayerRND();
             });
         }); var executor = Executors.newFixedThreadPool(2)) {
             var c = new TournamentCompetitor(ID, "Random", PlayerImplementation.RANDOM, null);
@@ -66,13 +75,13 @@ class TournamentPlayerPoolTest {
         var c = new TournamentCompetitor(ID, "ML", PlayerImplementation.ML, new ModelSource.Active());
         var artifacts = List.of(new TournamentArtifact("fixture.onnx", 0, "a".repeat(64)));
         var entry = new ResolvedTournamentCompetitor(c, c.implementation().className(), "fixture",
-                TournamentIdentities.artifactFingerprint(artifacts), java.nio.file.Path.of("/tmp/fixture"), artifacts);
+                TournamentIdentities.artifactFingerprint(artifacts), Path.of("/tmp/fixture"), artifacts);
         try (var pool = new TournamentPlayerPool(List.of(entry), 1, competitor -> {
             entered.countDown();
             try { assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue(); }
             catch (InterruptedException e) { throw new AssertionError(e); }
             created.incrementAndGet();
-            return new org.jskat.ai.rnd.AIPlayerRND();
+            return new AIPlayerRND();
         }, player -> closed.incrementAndGet())) {
             try (var lease = pool.acquire(game("parallel-models"), CancellationToken.NONE)) {
                 assertThat(pool.instanceCount()).isEqualTo(3);
@@ -91,14 +100,14 @@ class TournamentPlayerPoolTest {
         var c = new TournamentCompetitor(ID, "ML", PlayerImplementation.ML, new ModelSource.Active());
         var artifacts = List.of(new TournamentArtifact("fixture.onnx", 0, "a".repeat(64)));
         var entry = new ResolvedTournamentCompetitor(c, c.implementation().className(), "fixture",
-                TournamentIdentities.artifactFingerprint(artifacts), java.nio.file.Path.of("/tmp/fixture"), artifacts);
+                TournamentIdentities.artifactFingerprint(artifacts), Path.of("/tmp/fixture"), artifacts);
         try (var pool = new TournamentPlayerPool(List.of(entry), 1, competitor -> {
             int number = sequence.getAndIncrement();
             entered.countDown();
             try { assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue(); }
             catch (InterruptedException e) { throw new AssertionError(e); }
             if (number == 0) throw new IllegalStateException("model load failed");
-            return new org.jskat.ai.rnd.AIPlayerRND();
+            return new AIPlayerRND();
         }, player -> closed.incrementAndGet())) {
             assertThatThrownBy(() -> pool.acquire(game("failed-models"), CancellationToken.NONE))
                     .hasMessage("model load failed");
@@ -112,12 +121,12 @@ class TournamentPlayerPoolTest {
     void reservesEveryReusableSeatBeforeEvictingIdlePlayers() {
         UUID other = UUID.fromString("00000000-0000-4000-8000-000000000002"),
                 unused = UUID.fromString("00000000-0000-4000-8000-000000000003");
-        var entries = java.util.stream.Stream.of(ID, other, unused).map(id -> {
+        var entries = Stream.of(ID, other, unused).map(id -> {
             var c = new TournamentCompetitor(id, id.toString(), PlayerImplementation.RANDOM, null);
             return new ResolvedTournamentCompetitor(c, c.implementation().className(), null, null, null, List.of());
         }).toList();
         try (var registries = mockConstruction(TournamentPlayerRegistry.class, (registry, context) ->
-                when(registry.create(any())).thenAnswer(call -> new org.jskat.ai.rnd.AIPlayerRND()));
+                when(registry.create(any())).thenAnswer(call -> new AIPlayerRND()));
                 var pool = new TournamentPlayerPool(entries, 1)) {
             var first = new ScheduledTournamentGame("first", 0, "block",
                     List.of(new TournamentSeat(Player.FOREHAND, ID, 1),
@@ -127,7 +136,7 @@ class TournamentPlayerPoolTest {
                     List.of(new TournamentSeat(Player.FOREHAND, other, 1),
                             new TournamentSeat(Player.MIDDLEHAND, ID, 2),
                             new TournamentSeat(Player.REARHAND, ID, 3)), Arrays.asList(Card.values()), 1);
-            List<org.jskat.player.JSkatPlayer> reusable;
+            List<JSkatPlayer> reusable;
             try (var lease = pool.acquire(first, CancellationToken.NONE)) {
                 reusable = List.of(lease.players().get(0), lease.players().get(2));
             }
@@ -163,9 +172,9 @@ class TournamentPlayerPoolTest {
     void registeredModelFreeDeclarationsHonorTheirSkatDecision() {
         var players =
                 List.of(
-                        new org.jskat.ai.rnd.AIPlayerRND(),
-                        new org.jskat.ai.algorithmic.AlgorithmicAIPlayer());
-        ((org.jskat.ai.rnd.AIPlayerRND) players.getFirst()).reseed(42);
+                        new AIPlayerRND(),
+                        new AlgorithmicAIPlayer());
+        ((AIPlayerRND) players.getFirst()).reseed(42);
         for (var player : players)
             for (int game = 0; game < 20; game++) {
                 player.newGame(Player.FOREHAND);
@@ -179,7 +188,7 @@ class TournamentPlayerPoolTest {
 
     @Test
     void seededDecisionsUseCanonicalCardOrder() {
-        var player = new org.jskat.ai.rnd.AIPlayerRND();
+        var player = new AIPlayerRND();
         player.newGame(Player.FOREHAND);
         player.reseed(42);
         player.takeCards(
@@ -197,17 +206,17 @@ class TournamentPlayerPoolTest {
                 new ResolvedTournamentCompetitor(
                         c, PlayerImplementation.RANDOM.className(), null, null, null, List.of());
         try (var pool = new TournamentPlayerPool(List.of(entry), 2);
-                var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var executor = Executors.newSingleThreadExecutor()) {
             try (var first = pool.acquire(game("first"), CancellationToken.NONE);
                     var second = pool.acquire(game("second"), CancellationToken.NONE)) {
                 assertThat(first.players()).doesNotContainAnyElementsOf(second.players());
-                var cancellation = new java.util.concurrent.atomic.AtomicBoolean();
+                var cancellation = new AtomicBoolean();
                 var waiting =
                         executor.submit(() -> pool.acquire(game("waiting"), cancellation::get));
                 assertThat(pool.instanceCount()).isEqualTo(6);
                 cancellation.set(true);
-                assertThatThrownBy(() -> waiting.get(2, java.util.concurrent.TimeUnit.SECONDS))
-                        .hasCauseInstanceOf(java.util.concurrent.CancellationException.class);
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(CancellationException.class);
                 first.discard();
                 assertThat(pool.instanceCount()).isEqualTo(3);
             }

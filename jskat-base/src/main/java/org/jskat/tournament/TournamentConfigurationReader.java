@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -89,7 +90,7 @@ public final class TournamentConfigurationReader {
             try {
                 if (!value.isTextual() || !value.textValue().matches("[0-9]+"))
                     throw new NumberFormatException();
-                var integer = new java.math.BigInteger(value.textValue());
+                var integer = new BigInteger(value.textValue());
                 if (integer.bitLength() > 64) throw new NumberFormatException();
                 seed = Optional.of(integer.longValue());
             } catch (NumberFormatException e) {

@@ -2,10 +2,15 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.jskat.ai.ml.ModelAsset;
+import org.jskat.ai.ml.ModelReleaseManifest;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 
 class TournamentInputsTest {
@@ -84,22 +89,22 @@ class TournamentInputsTest {
     @Test
     void snapshotsSurviveSourceRemovalAndRejectRetainedTampering() throws Exception {
         Path installed = Path.of(System.getProperty("user.home"), ".jskat/models/releases/v1.4.0");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                java.nio.file.Files.exists(installed.resolve("models.json")),
+        Assumptions.assumeTrue(
+                Files.exists(installed.resolve("models.json")),
                 "Local ONNX integration fixture not installed");
         Path development = dir.resolve("development");
-        java.nio.file.Files.createDirectory(development);
-        try (var files = java.nio.file.Files.list(installed)) {
+        Files.createDirectory(development);
+        try (var files = Files.list(installed)) {
             for (var file : files.toList())
-                if (java.nio.file.Files.isRegularFile(file))
-                    java.nio.file.Files.copy(file, development.resolve(file.getFileName()));
+                if (Files.isRegularFile(file))
+                    Files.copy(file, development.resolve(file.getFileName()));
         }
         var manifest =
-                org.jskat.ai.ml.ModelReleaseManifest.parse(
-                        java.nio.file.Files.readString(development.resolve("models.json")));
-        java.nio.file.Files.writeString(
+                ModelReleaseManifest.parse(
+                        Files.readString(development.resolve("models.json")));
+        Files.writeString(
                 development.resolve("models.json"),
-                new org.jskat.ai.ml.ModelReleaseManifest(
+                new ModelReleaseManifest(
                                 "local-workbench", manifest.baseUrl(), manifest.assets())
                         .sourceJson());
         var roster =
@@ -135,13 +140,13 @@ class TournamentInputsTest {
                 .isEqualTo(preflight.competitors().getFirst().fingerprint());
         assertThat(result.value().competitors().getFirst().releaseLabel())
                 .isEqualTo("local-workbench");
-        try (var files = java.nio.file.Files.list(development)) {
-            for (var file : files.toList()) java.nio.file.Files.delete(file);
+        try (var files = Files.list(development)) {
+            for (var file : files.toList()) Files.delete(file);
         }
-        java.nio.file.Files.delete(development);
+        Files.delete(development);
         assertThat(resolver.verify(result.value(), CancellationToken.NONE).valid()).isTrue();
         var snapshot = result.value().competitors().getFirst().snapshot();
-        java.nio.file.Files.write(snapshot.resolve("bidding_dense.onnx"), new byte[] {1});
+        Files.write(snapshot.resolve("bidding_dense.onnx"), new byte[] {1});
         assertThat(resolver.verify(result.value(), CancellationToken.NONE).issues())
                 .extracting(ValidationIssue::message)
                 .anyMatch(m -> m.contains("size"));
@@ -171,10 +176,10 @@ class TournamentInputsTest {
     @Test
     void activeAndInstalledAliasesRejectDuplicateEffectiveCompetitors() throws Exception {
         Path store = Path.of(System.getProperty("user.home"), ".jskat/models");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                java.nio.file.Files.exists(store.resolve("active")),
+        Assumptions.assumeTrue(
+                Files.exists(store.resolve("active")),
                 "Local model integration fixture not installed");
-        String active = java.nio.file.Files.readString(store.resolve("active")).strip();
+        String active = Files.readString(store.resolve("active")).strip();
         var roster =
                 List.of(
                         competitor(
@@ -191,7 +196,7 @@ class TournamentInputsTest {
         assertThat(result.issues())
                 .extracting(ValidationIssue::code)
                 .containsExactly("duplicate-inputs");
-        assertThat(java.nio.file.Files.readString(store.resolve("active")).strip())
+        assertThat(Files.readString(store.resolve("active")).strip())
                 .isEqualTo(active);
         assertThat(dir.resolve("out")).doesNotExist();
     }
@@ -199,71 +204,71 @@ class TournamentInputsTest {
     @Test
     void discoveryChecksOnlyTheSelectedImplementationsSignatures() throws Exception {
         Path installed = Path.of(System.getProperty("user.home"), ".jskat/models/releases/v1.4.0");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                java.nio.file.Files.exists(installed.resolve("models.json")),
+        Assumptions.assumeTrue(
+                Files.exists(installed.resolve("models.json")),
                 "Local ONNX integration fixture not installed");
         Path store = dir.resolve("discovery-store");
         Path release = store.resolve("releases/local");
-        java.nio.file.Files.createDirectories(release);
-        try (var files = java.nio.file.Files.list(installed)) {
+        Files.createDirectories(release);
+        try (var files = Files.list(installed)) {
             for (var file : files.toList())
-                if (java.nio.file.Files.isRegularFile(file))
-                    java.nio.file.Files.copy(file, release.resolve(file.getFileName()));
+                if (Files.isRegularFile(file))
+                    Files.copy(file, release.resolve(file.getFileName()));
         }
-        var original = org.jskat.ai.ml.ModelReleaseManifest.parse(
-                java.nio.file.Files.readString(release.resolve("models.json")));
+        var original = ModelReleaseManifest.parse(
+                Files.readString(release.resolve("models.json")));
         var replacement = original.asset("game_eval_dense.onnx");
-        java.nio.file.Files.copy(release.resolve("game_eval_dense.onnx"),
-                release.resolve("bidding_transformer.onnx"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(release.resolve("game_eval_dense.onnx"),
+                release.resolve("bidding_transformer.onnx"), StandardCopyOption.REPLACE_EXISTING);
         var assets = original.assets().stream().map(a -> a.name().equals("bidding_transformer.onnx")
-                ? new org.jskat.ai.ml.ModelAsset(a.name(), replacement.sizeBytes(), replacement.sha256()) : a).toList();
-        java.nio.file.Files.writeString(release.resolve("models.json"),
-                new org.jskat.ai.ml.ModelReleaseManifest("local", original.baseUrl(), assets).sourceJson());
-        java.nio.file.Files.writeString(store.resolve("active"), "local");
+                ? new ModelAsset(a.name(), replacement.sizeBytes(), replacement.sha256()) : a).toList();
+        Files.writeString(release.resolve("models.json"),
+                new ModelReleaseManifest("local", original.baseUrl(), assets).sourceJson());
+        Files.writeString(store.resolve("active"), "local");
         var resolver = new DefaultTournamentInputResolver(store);
         assertThat(resolver.discover(PlayerImplementation.ML)).hasSize(1);
         assertThat(resolver.discover(PlayerImplementation.ML).getFirst().issues()).isEmpty();
         assertThat(resolver.discover(PlayerImplementation.ML_PRO).getFirst().issues()).isNotEmpty();
         assertThat(resolver.candidate(new ModelSource.Active()).issues()).isNotEmpty();
-        java.nio.file.Files.delete(release.resolve("bidding_transformer.onnx.data"));
+        Files.delete(release.resolve("bidding_transformer.onnx.data"));
         assertThat(resolver.discover(PlayerImplementation.ML).getFirst().issues()).isNotEmpty();
     }
 
     @Test
     void hashValidArtifactsWithWrongTensorSignatureAreRejected() throws Exception {
         Path installed = Path.of(System.getProperty("user.home"), ".jskat/models/releases/v1.4.0");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                java.nio.file.Files.exists(installed.resolve("models.json")),
+        Assumptions.assumeTrue(
+                Files.exists(installed.resolve("models.json")),
                 "Local ONNX integration fixture not installed");
         Path development = dir.resolve("development");
-        java.nio.file.Files.createDirectory(development);
-        try (var files = java.nio.file.Files.list(installed)) {
+        Files.createDirectory(development);
+        try (var files = Files.list(installed)) {
             for (var file : files.toList())
-                if (java.nio.file.Files.isRegularFile(file))
-                    java.nio.file.Files.copy(file, development.resolve(file.getFileName()));
+                if (Files.isRegularFile(file))
+                    Files.copy(file, development.resolve(file.getFileName()));
         }
         var original =
-                org.jskat.ai.ml.ModelReleaseManifest.parse(
-                        java.nio.file.Files.readString(installed.resolve("models.json")));
+                ModelReleaseManifest.parse(
+                        Files.readString(installed.resolve("models.json")));
         var replacement = original.asset("game_eval_dense.onnx");
-        java.nio.file.Files.copy(
+        Files.copy(
                 development.resolve("game_eval_dense.onnx"),
                 development.resolve("bidding_dense.onnx"),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                StandardCopyOption.REPLACE_EXISTING);
         var inventory =
                 original.assets().stream()
                         .map(
                                 a ->
                                         a.name().equals("bidding_dense.onnx")
-                                                ? new org.jskat.ai.ml.ModelAsset(
+                                                ? new ModelAsset(
                                                         a.name(),
                                                         replacement.sizeBytes(),
                                                         replacement.sha256())
                                                 : a)
                         .toList();
-        java.nio.file.Files.writeString(
+        Files.writeString(
                 development.resolve("models.json"),
-                new org.jskat.ai.ml.ModelReleaseManifest(
+                new ModelReleaseManifest(
                                 "different-label", original.baseUrl(), inventory)
                         .sourceJson());
         var roster =

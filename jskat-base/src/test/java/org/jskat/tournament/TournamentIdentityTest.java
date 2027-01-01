@@ -2,10 +2,16 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 class TournamentIdentityTest {
     @Test
@@ -62,10 +68,8 @@ class TournamentIdentityTest {
     @Test
     void canonicalNumbersRetainFiniteDecimalData() throws Exception {
         var json =
-                new com.fasterxml.jackson.databind.ObjectMapper()
-                        .enable(
-                                com.fasterxml.jackson.databind.DeserializationFeature
-                                        .USE_BIG_DECIMAL_FOR_FLOATS);
+                new ObjectMapper()
+                        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         assertThat(
                         CanonicalJson.encode(
                                 json.readTree(
@@ -74,7 +78,7 @@ class TournamentIdentityTest {
         assertThatThrownBy(
                         () ->
                                 CanonicalJson.encode(
-                                        com.fasterxml.jackson.databind.node.DoubleNode.valueOf(
+                                        DoubleNode.valueOf(
                                                 Double.NaN)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -90,7 +94,7 @@ class TournamentIdentityTest {
                     .isEqualTo(
                             new String(
                                     fixture.readAllBytes(),
-                                    java.nio.charset.StandardCharsets.UTF_8));
+                                    StandardCharsets.UTF_8));
         }
         assertThat(TournamentIdentities.requestedDigest(configuration))
                 .isEqualTo("cae24f30ccc084c15cbcf4b2e9dd06a5f9009246614c17b84ca67c5416a47815");
@@ -114,7 +118,7 @@ class TournamentIdentityTest {
                                                 null,
                                                 List.of()))
                         .toList();
-        var clean = new TournamentBuildIdentity("a".repeat(40), java.util.Optional.empty());
+        var clean = new TournamentBuildIdentity("a".repeat(40), Optional.empty());
         var a = new ResolvedTournamentConfiguration(requested, 0, clean, roster);
         var b = new ResolvedTournamentConfiguration(requested, 1, clean, roster);
         assertThat(TournamentIdentities.resolvedDigest(a))
@@ -124,7 +128,7 @@ class TournamentIdentityTest {
                         requested,
                         0,
                         new TournamentBuildIdentity(
-                                clean.commit(), java.util.Optional.of("b".repeat(64))),
+                                clean.commit(), Optional.of("b".repeat(64))),
                         roster);
         assertThat(TournamentIdentities.resolvedDigest(a))
                 .isNotEqualTo(TournamentIdentities.resolvedDigest(dirty));

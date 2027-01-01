@@ -3,10 +3,14 @@ package org.jskat.gui.javafx.tournament
 import javafx.application.Platform
 import org.jskat.gui.javafx.JavaFxTestSupport
 import org.jskat.gui.javafx.onFxThread
+import org.jskat.tournament.TournamentCancellation
+import org.jskat.tournament.TournamentMetrics
+import org.jskat.tournament.TournamentProgress
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class TournamentControllerTest {
     @Test fun `routine progress coalesces independently of human wording`() {
@@ -19,9 +23,9 @@ class TournamentControllerTest {
             TournamentController().apply {
                 subscribe { progress?.let { displayed.add(it.message()) } }
                 execute { _, observer ->
-                    for (i in 0..2) observer.onProgress(org.jskat.tournament.TournamentProgress(
-                        org.jskat.tournament.TournamentProgress.State.RUNNING, 6, 0, 0, 0, 0,
-                        false, true, "Changed wording $i", org.jskat.tournament.TournamentMetrics.empty()))
+                    for (i in 0..2) observer.onProgress(TournamentProgress(
+                        TournamentProgress.State.RUNNING, 6, 0, 0, 0, 0,
+                        false, true, "Changed wording $i", TournamentMetrics.empty()))
                     emitted.countDown()
                     assertTrue(release.await(10, TimeUnit.SECONDS))
                 }
@@ -42,11 +46,11 @@ class TournamentControllerTest {
         val entered = CountDownLatch(1)
         val cleanup = CountDownLatch(1)
         val exited = CountDownLatch(1)
-        val token = java.util.concurrent.atomic.AtomicReference<org.jskat.tournament.TournamentCancellation>()
+        val token = AtomicReference<TournamentCancellation>()
         val owner = onFxThread {
             TournamentController().apply { execute { cancellation, observer ->
                 token.set(cancellation)
-                observer.onProgress(org.jskat.tournament.TournamentProgress(org.jskat.tournament.TournamentProgress.State.FINALIZING,
+                observer.onProgress(TournamentProgress(TournamentProgress.State.FINALIZING,
                     6,6,6,0,1,false,true,"Publishing final reports"))
                 entered.countDown(); assertTrue(cleanup.await(10, TimeUnit.SECONDS))
             } }

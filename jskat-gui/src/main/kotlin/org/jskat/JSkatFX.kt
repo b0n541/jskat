@@ -5,6 +5,9 @@ import javafx.application.Application
 import javafx.application.Platform
 import javafx.geometry.Rectangle2D
 import javafx.scene.Scene
+import javafx.scene.control.Alert
+import javafx.scene.control.ButtonBar
+import javafx.scene.control.ButtonType
 import javafx.scene.image.Image
 import javafx.stage.Screen
 import javafx.stage.Stage
@@ -20,6 +23,7 @@ import org.jskat.gui.javafx.JavaFxHostDocumentOpener
 import org.jskat.gui.javafx.JSkatTheme
 import org.jskat.gui.javafx.JSkatViewFX
 import org.jskat.gui.javafx.main.JSkatMainWindowFX
+import org.jskat.gui.javafx.tournament.TournamentController
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -32,7 +36,7 @@ class JSkatFX : Application() {
     private val jskatOptions: JSkatOptions = JSkatOptions.instance()
 
     private var stage: Stage? = null
-    private var tournamentController: org.jskat.gui.javafx.tournament.TournamentController? = null
+    private var tournamentController: TournamentController? = null
     private var exiting = false
 
     override fun start(stage: Stage) {
@@ -44,7 +48,7 @@ class JSkatFX : Application() {
         // TODO: Replace with better approach
         val human = SwingHumanPlayer()
         val developerMode = parameters.raw.contains("--developer-mode")
-        tournamentController = if (developerMode) org.jskat.gui.javafx.tournament.TournamentController() else null
+        tournamentController = if (developerMode) TournamentController() else null
         val mainWindow = JSkatMainWindowFX(developerMode = developerMode, tournamentController = tournamentController,
             openTournamentDirectory = { hostServices.showDocument(it.toUri().toString()) })
         val jskatView = JSkatViewFX(
@@ -118,9 +122,9 @@ class JSkatFX : Application() {
             Platform.exit()
         }
         tournamentController?.requestExit({
-            val cancel = javafx.scene.control.ButtonType("Cancel tournament and wait", javafx.scene.control.ButtonBar.ButtonData.OK_DONE)
-            val stay = javafx.scene.control.ButtonType("Stay", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE)
-            val dialog = javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.WARNING,
+            val cancel = ButtonType("Cancel tournament and wait", ButtonBar.ButtonData.OK_DONE)
+            val stay = ButtonType("Stay", ButtonBar.ButtonData.CANCEL_CLOSE)
+            val dialog = Alert(Alert.AlertType.WARNING,
                 "JSkat will stay open until admitted games, reports and resource cleanup finish. This can take time if a player is stalled.", cancel, stay)
             dialog.initOwner(stage)
             dialog.headerText = "A tournament is active"

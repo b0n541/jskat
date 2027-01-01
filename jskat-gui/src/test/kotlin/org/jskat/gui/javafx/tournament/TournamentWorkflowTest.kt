@@ -7,9 +7,11 @@ import org.jskat.tournament.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class TournamentWorkflowTest {
     private fun root(): Path {
@@ -24,7 +26,7 @@ class TournamentWorkflowTest {
         return file
     }
     private fun awaitUi(condition: () -> Boolean) {
-        val end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (System.nanoTime() < end) {
             if (onFxThread(condition)) return
             Thread.sleep(20)
@@ -37,16 +39,16 @@ class TournamentWorkflowTest {
         val requested = TournamentService().read(configuration(root)).value()
         DurableTournamentRunStore.create(requested, 123, TournamentBuildIdentity.current(),
             DefaultTournamentInputResolver(), CancellationToken.NONE).close()
-        var error: java.io.IOException = java.io.IOException("Report set is stale")
+        var error: IOException = IOException("Report set is stale")
         val backend = object : TournamentBackend() {
             override fun verify(configuration: TournamentConfiguration, cancellation: CancellationToken): DurableTournamentRunStore.Verification = throw error
         }
         val panel = onFxThread { TournamentPanel(TournamentController(), backend).apply { openRun(root.resolve("out")) } }
         awaitUi { panel.status.text.startsWith("Read-only retained inspection") }
         for ((failure, expected) in listOf(
-            java.io.IOException("Report set is stale") to false,
+            IOException("Report set is stale") to false,
             TournamentRecoveryRequiredException("Ownership authorization needed") to true,
-            java.io.IOException("Unknown stale-input failure") to false)) {
+            IOException("Unknown stale-input failure") to false)) {
             error = failure
             onFxThread { panel.verifyRun() }
             awaitUi { panel.status.text == failure.toString() }

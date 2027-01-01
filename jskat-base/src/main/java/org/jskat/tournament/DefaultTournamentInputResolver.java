@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.security.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Read-only source discovery and private verified snapshots. No ordinary model lifecycle is used.
@@ -121,7 +122,7 @@ public final class DefaultTournamentInputResolver implements TournamentInputReso
         var names =
                 manifest.assets().stream()
                         .map(ModelAsset::name)
-                        .collect(java.util.stream.Collectors.toSet());
+                        .collect(Collectors.toSet());
         if (manifest.assets().size() != ModelManager.REQUIRED_MODEL_FILES.size()
                 || !names.equals(new HashSet<>(ModelManager.REQUIRED_MODEL_FILES)))
             throw new IOException(

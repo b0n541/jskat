@@ -1,5 +1,6 @@
 package org.jskat.tournament;
 
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.*;
 
@@ -10,7 +11,7 @@ public record TournamentCompetitor(
         Objects.requireNonNull(name);
         Objects.requireNonNull(implementation);
         name = Normalizer.normalize(name.strip(), Normalizer.Form.NFC);
-        if (!java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(name)
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(name)
                 || id.variant() != 2
                 || id.version() < 1
                 || id.version() > 8

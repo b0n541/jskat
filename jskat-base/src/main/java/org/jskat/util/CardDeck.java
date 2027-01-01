@@ -1,6 +1,7 @@
 package org.jskat.util;
 
 import java.util.*;
+import java.util.Objects;
 
 /**
  * Represents a complete card deck for Skat
@@ -43,7 +44,7 @@ public class CardDeck extends CardList {
 
     /** Copies a validated full deck in retained dealing order without shuffling it. */
     public static CardDeck fromRetainedOrder(List<Card> order) {
-        if (order.size() != 32 || new HashSet<>(order).size() != 32 || order.stream().anyMatch(java.util.Objects::isNull))
+        if (order.size() != 32 || new HashSet<>(order).size() != 32 || order.stream().anyMatch(Objects::isNull))
             throw new IllegalArgumentException("A retained deck must contain every card once");
         CardDeck deck = new CardDeck();
         deck.clear();

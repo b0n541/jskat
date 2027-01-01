@@ -4,6 +4,8 @@ import javafx.application.Platform
 import org.jskat.tournament.TournamentCancellation
 import org.jskat.tournament.TournamentProgress
 import org.jskat.tournament.TournamentConfiguration
+import org.jskat.tournament.TournamentRecoveryRequiredException
+import org.jskat.tournament.TournamentService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -38,7 +40,7 @@ class TournamentController {
         private set
     var operationFailed: Boolean = false
         private set
-    var recovery: org.jskat.tournament.TournamentService.Recovery = org.jskat.tournament.TournamentService.Recovery.NOT_REQUIRED
+    var recovery: TournamentService.Recovery = TournamentService.Recovery.NOT_REQUIRED
         private set
     private var cancellation = TournamentCancellation()
     private val listeners = linkedSetOf<() -> Unit>()
@@ -69,7 +71,7 @@ class TournamentController {
         progress = null
         nonReproducible = false
         operationFailed = false
-        recovery = org.jskat.tournament.TournamentService.Recovery.NOT_REQUIRED
+        recovery = TournamentService.Recovery.NOT_REQUIRED
         observedState = null
         diagnostic = "Preparing tournament"
         notifyMonitors()
@@ -87,9 +89,9 @@ class TournamentController {
                     latest.getAndSet(null)?.let(::applyProgress)
                     active = false
                     operationFailed = failure != null
-                    recovery = if (failure is org.jskat.tournament.TournamentRecoveryRequiredException)
-                        org.jskat.tournament.TournamentService.Recovery.EXPLICIT_AUTHORIZATION_REQUIRED
-                    else org.jskat.tournament.TournamentService.Recovery.NOT_REQUIRED
+                    recovery = if (failure is TournamentRecoveryRequiredException)
+                        TournamentService.Recovery.EXPLICIT_AUTHORIZATION_REQUIRED
+                    else TournamentService.Recovery.NOT_REQUIRED
                     diagnostic = failure?.toString() ?: progress?.message() ?: "Operation finished"
                     notifyMonitors()
                     val exit = afterCleanup

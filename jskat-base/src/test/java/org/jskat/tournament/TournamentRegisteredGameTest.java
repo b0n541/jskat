@@ -2,6 +2,8 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.jskat.ai.rnd.AIPlayerRND;
+import org.jskat.player.JSkatPlayer;
 import org.jskat.util.*;
 import org.junit.jupiter.api.Test;
 
@@ -84,13 +86,13 @@ class TournamentRegisteredGameTest {
         var expected =
                 new TournamentInferenceFallback(
                         competitor, "supplier-game", "TRICK_PLAYING", "inference failed");
-        class Passing extends org.jskat.ai.rnd.AIPlayerRND {
+        class Passing extends AIPlayerRND {
             @Override
             public int bidMore(int next) {
                 return 0;
             }
         }
-        List<org.jskat.player.JSkatPlayer> players =
+        List<JSkatPlayer> players =
                 List.of(
                         new Passing() {
                             @Override

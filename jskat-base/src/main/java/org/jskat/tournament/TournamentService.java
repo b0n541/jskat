@@ -1,10 +1,14 @@
 package org.jskat.tournament;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import org.jskat.player.JSkatPlayer;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.SecureRandom;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -99,7 +103,7 @@ public final class TournamentService {
                 List<ScheduledTournamentGame> schedule,
                 DurableTournamentRunStore.CommittedSet set,
                 String history,
-                com.fasterxml.jackson.databind.JsonNode metadata);
+                JsonNode metadata);
 
         /** Stateful calculators can give each run its own cache without retaining ended runs. */
         default ReportCalculator forSession() { return this; }
@@ -408,7 +412,7 @@ public final class TournamentService {
                                             .seed()
                                             .orElseGet(
                                                     () ->
-                                                            new java.security.SecureRandom()
+                                                            new SecureRandom()
                                                                     .nextLong()),
                                     identity,
                                     resolver,
@@ -435,9 +439,7 @@ public final class TournamentService {
                                                                                     r.exports()
                                                                                             .get(
                                                                                                     "summary.json"),
-                                                                                    java.nio.charset
-                                                                                            .StandardCharsets
-                                                                                            .UTF_8))
+                                                                                    StandardCharsets.UTF_8))
                                                                     .path("reproducible")
                                                                     .asBoolean(true))
                                             .orElse(true);
@@ -886,8 +888,7 @@ public final class TournamentService {
                                             r ->
                                                     new String(
                                                             r.exports().get("summary.json"),
-                                                            java.nio.charset.StandardCharsets
-                                                                    .UTF_8)));
+                                                            StandardCharsets.UTF_8)));
             try {
                 observer.onProgress(
                         new TournamentProgress(

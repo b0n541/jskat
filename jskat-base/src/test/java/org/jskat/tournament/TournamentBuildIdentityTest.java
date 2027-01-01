@@ -3,6 +3,7 @@ package org.jskat.tournament;
 import static org.assertj.core.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import java.util.Optional;
 
 class TournamentBuildIdentityTest {
     @Test
@@ -11,13 +12,13 @@ class TournamentBuildIdentityTest {
         assertThat(identity.commit()).matches("[0-9a-f]{40}|[0-9a-f]{64}");
         var dirty =
                 new TournamentBuildIdentity(
-                        identity.commit(), java.util.Optional.of("a".repeat(64)));
+                        identity.commit(), Optional.of("a".repeat(64)));
         assertThat(dirty.identity()).isEqualTo(identity.commit() + "+dirty:" + "a".repeat(64));
         assertThat(
-                        new TournamentBuildIdentity(identity.commit(), java.util.Optional.empty())
+                        new TournamentBuildIdentity(identity.commit(), Optional.empty())
                                 .identity())
                 .isEqualTo(identity.commit());
-        assertThatThrownBy(() -> new TournamentBuildIdentity("1.0", java.util.Optional.empty()))
+        assertThatThrownBy(() -> new TournamentBuildIdentity("1.0", Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

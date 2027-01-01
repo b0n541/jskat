@@ -2,9 +2,13 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.jskat.util.Player;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 class TournamentScheduleTest {
     @Test
@@ -31,7 +35,7 @@ class TournamentScheduleTest {
 
     @Test
     void fourCompetitorsCoverEveryTripleWithOneSharedDeckAndBalancedSeats() {
-        var ids = java.util.stream.IntStream.rangeClosed(1, 4).mapToObj(i -> new UUID(0, i)).toList();
+        var ids = IntStream.rangeClosed(1, 4).mapToObj(i -> new UUID(0, i)).toList();
         var schedule = TournamentSchedules.generate(ids.reversed(), 2, 42);
         assertThat(schedule).hasSize(48);
         assertThat(schedule.stream().map(ScheduledTournamentGame::gameId).distinct()).hasSize(48);
@@ -42,9 +46,9 @@ class TournamentScheduleTest {
             for (var id : ids) {
                 var seats = games.stream().flatMap(g -> g.seats().stream()).filter(s -> s.competitorId().equals(id)).toList();
                 assertThat(seats).hasSize(18);
-                for (var seat : org.jskat.util.Player.getOrderedList()) assertThat(seats.stream().filter(s -> s.seat() == seat)).hasSize(6);
+                for (var seat : Player.getOrderedList()) assertThat(seats.stream().filter(s -> s.seat() == seat)).hasSize(6);
             }
-            for (var block : games.stream().collect(java.util.stream.Collectors.groupingBy(ScheduledTournamentGame::blockId)).values()) {
+            for (var block : games.stream().collect(Collectors.groupingBy(ScheduledTournamentGame::blockId)).values()) {
                 assertThat(block).hasSize(6);
                 assertThat(block.stream().map(g -> g.seats().stream().map(TournamentSeat::competitorId).toList()).distinct()).hasSize(6);
             }
@@ -70,7 +74,7 @@ class TournamentScheduleTest {
                         .isEqualTo(
                                 new String(
                                         input.readAllBytes(),
-                                        java.nio.charset.StandardCharsets.UTF_8));
+                                        StandardCharsets.UTF_8));
             }
         }
     }

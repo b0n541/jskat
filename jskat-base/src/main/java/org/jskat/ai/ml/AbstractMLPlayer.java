@@ -3,6 +3,7 @@ package org.jskat.ai.ml;
 import ai.onnxruntime.OrtException;
 import org.jskat.ai.AbstractAIPlayer;
 import org.jskat.data.GameContract;
+import org.jskat.data.Trick;
 import org.jskat.util.*;
 import org.jskat.util.rule.GrandRule;
 import org.jskat.util.rule.SkatRule;
@@ -15,7 +16,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
+import java.util.function.BiConsumer;
 
 /**
  * Abstract base class for ML-based AI players.
@@ -80,11 +83,11 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
     protected boolean bidCalculated = false;
 
     protected ONNXConstructionPolicy constructionPolicy = ONNXConstructionPolicy.INTERACTIVE;
-    private java.util.function.BiConsumer<String, Throwable> fallbackSink = (phase, error) -> {};
+    private BiConsumer<String, Throwable> fallbackSink = (phase, error) -> {};
 
     /** Per-lease diagnostics; fallback randomness deliberately remains unseeded. */
-    public void setFallbackSink(java.util.function.BiConsumer<String, Throwable> sink) {
-        fallbackSink = java.util.Objects.requireNonNull(sink);
+    public void setFallbackSink(BiConsumer<String, Throwable> sink) {
+        fallbackSink = Objects.requireNonNull(sink);
     }
     protected void reportFallback(String phase, Throwable error) {
         fallbackSink.accept(knowledge.getGameState() == null ? phase : knowledge.getGameState().name(), error);
@@ -544,7 +547,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
         long[][] history = new long[TransformerModelWrapper.MAX_HISTORY][2];
         int historyLen = 0;
-        for (org.jskat.data.Trick t : knowledge.getCompletedTricks()) {
+        for (Trick t : knowledge.getCompletedTricks()) {
             for (Player p : new Player[]{Player.FOREHAND, Player.MIDDLEHAND, Player.REARHAND}) {
                 Card c = t.getCard(p);
                 if (c != null && historyLen < TransformerModelWrapper.MAX_HISTORY) {

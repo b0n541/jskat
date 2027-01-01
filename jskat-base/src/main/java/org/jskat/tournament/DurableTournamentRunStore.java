@@ -4,14 +4,19 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.*;
 import java.nio.*;
 import java.nio.channels.*;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Locked, durable local ext4 run store. Every acknowledged publication includes directory fsync.
@@ -25,7 +30,7 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
     private List<ScheduledTournamentGame> schedule;
     private Map<String, ScheduledTournamentGame> scheduleById;
     private boolean closed, owner;
-    private com.fasterxml.jackson.databind.node.ObjectNode activeOwner;
+    private ObjectNode activeOwner;
     private TournamentPublicationIO io = TournamentPublicationIO.LOCAL;
     private final Map<String, TournamentGameResult> committed = new LinkedHashMap<>();
     private final Map<String, String> checksums = new LinkedHashMap<>();
@@ -133,7 +138,7 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
                             seed));
             store.publish(
                     "inputs/original-config.json",
-                    requested.originalJson().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    requested.originalJson().getBytes(StandardCharsets.UTF_8),
                     false);
             store.record(
                     "inputs/requested.json",
@@ -240,10 +245,10 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
     }
 
     private static String decodeUtf8(byte[] bytes) throws IOException {
-        return java.nio.charset.StandardCharsets.UTF_8
+        return StandardCharsets.UTF_8
                 .newDecoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(bytes))
                 .toString();
     }
@@ -289,7 +294,7 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
                     CanonicalJson.parse(
                             new String(
                                     readRegular(root.resolve("ready.json")),
-                                    java.nio.charset.StandardCharsets.UTF_8));
+                                    StandardCharsets.UTF_8));
             UUID id = UUID.fromString(envelope.path("runId").asText());
             store = new DurableTournamentRunStore(root, channel, lock, id);
             var ready = store.read("ready.json", "ready");
@@ -939,7 +944,7 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
                 Instant.parse(value.path("processStartedAt").asText());
             if (value.path("released").booleanValue())
                 Instant.parse(value.path("releasedAt").asText());
-        } catch (java.time.DateTimeException e) {
+        } catch (DateTimeException e) {
             throw new IOException("Invalid lock-owner timestamp", e);
         }
     }
@@ -1236,7 +1241,7 @@ public final class DurableTournamentRunStore implements TournamentRunStore {
                     "Report generation does not cover the current verified committed set");
         try (var entries = Files.list(safe(relative))) {
             if (!entries.map(p -> p.getFileName().toString())
-                    .collect(java.util.stream.Collectors.toSet())
+                    .collect(Collectors.toSet())
                     .equals(
                             Set.of(
                                     "manifest.json",

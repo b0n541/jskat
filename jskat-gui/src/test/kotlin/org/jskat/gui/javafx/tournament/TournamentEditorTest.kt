@@ -2,7 +2,11 @@ package org.jskat.gui.javafx.tournament
 
 import org.jskat.gui.javafx.JavaFxTestSupport
 import org.jskat.gui.javafx.onFxThread
+import org.jskat.tournament.DefaultTournamentInputResolver
+import org.jskat.tournament.ModelSource
+import org.jskat.tournament.PlayerImplementation
 import org.jskat.tournament.TournamentConfigurationReader
+import org.jskat.tournament.ValidationIssue
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
@@ -12,15 +16,15 @@ class TournamentEditorTest {
         JavaFxTestSupport.initializeToolkit()
         val file = Path.of("/tmp/imported/config.json")
         val requested = TournamentConfigurationReader().read("""{"schemaVersion":1,"ruleset":"standard-skat-v1","epochs":1,"output":"out","competitors":[{"id":"6edcf945-5b86-49a7-a6e2-2e5e85475da2","name":"ML","implementation":"ml","model":{"source":"installed","version":"broken"}},{"id":"f234c44a-617c-4bb1-8d7b-c17fa9f2e742","name":"Random","implementation":"random"}]}""", file).value()
-        val invalid = org.jskat.tournament.DefaultTournamentInputResolver.Candidate(org.jskat.tournament.ModelSource.Installed("broken"), file.parent, "broken",
-            listOf(org.jskat.tournament.ValidationIssue(org.jskat.tournament.ValidationIssue.Severity.ERROR,"model","/models","Wrong signature")))
+        val invalid = DefaultTournamentInputResolver.Candidate(ModelSource.Installed("broken"), file.parent, "broken",
+            listOf(ValidationIssue(ValidationIssue.Severity.ERROR,"model","/models","Wrong signature")))
         onFxThread {
             val editor = TournamentEditor(file)
-            editor.discovery(org.jskat.tournament.PlayerImplementation.ML, listOf(invalid))
+            editor.discovery(PlayerImplementation.ML, listOf(invalid))
             editor.load(requested, false)
-            assertEquals("broken", (TournamentConfigurationReader().read(editor.json(), file).value().competitors()[0].model() as org.jskat.tournament.ModelSource.Installed).version())
-            val added = editor.addRow(org.jskat.tournament.PlayerImplementation.ML_PRO)
-            editor.discovery(org.jskat.tournament.PlayerImplementation.ML_PRO, listOf(invalid))
+            assertEquals("broken", (TournamentConfigurationReader().read(editor.json(), file).value().competitors()[0].model() as ModelSource.Installed).version())
+            val added = editor.addRow(PlayerImplementation.ML_PRO)
+            editor.discovery(PlayerImplementation.ML_PRO, listOf(invalid))
             assertTrue(added.installed.items.contains(invalid))
             added.installed.value = invalid
             assertNull(added.installed.value)

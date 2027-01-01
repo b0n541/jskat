@@ -2,6 +2,9 @@ package org.jskat.tournament;
 
 import static org.assertj.core.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,6 +13,9 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 class TournamentStoreDurabilityTest {
     static final Path RUNS =
@@ -26,7 +32,7 @@ class TournamentStoreDurabilityTest {
 
     static TournamentConfiguration requested() throws IOException {
         Files.createDirectories(RUNS);
-        org.junit.jupiter.api.Assumptions.assumeTrue(
+        Assumptions.assumeTrue(
                 Files.getFileStore(RUNS).type().equals("ext4"),
                 "Set JSKAT_TOURNAMENT_EXT4_TEST_ROOT to a local ext4 directory for durability"
                         + " acceptance");
@@ -213,8 +219,8 @@ class TournamentStoreDurabilityTest {
     @ValueSource(booleans = {false, true})
     void gameCommitContinuesWhileAReportGenerationIsBeingWritten(boolean currentSetRequired) throws Exception {
         var c = requested();
-        var writing = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
+        var writing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
         var io = new TournamentPublicationIO() {
             public void forceFile(FileChannel file) throws IOException { LOCAL.forceFile(file); }
             public void forceDirectory(Path directory) throws IOException { LOCAL.forceDirectory(directory); }
@@ -222,14 +228,14 @@ class TournamentStoreDurabilityTest {
                 if (target.getFileName().toString().equals("summary.json")) {
                     writing.countDown();
                     try {
-                        if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("Report latch timed out");
+                        if (!release.await(10, TimeUnit.SECONDS)) throw new IOException("Report latch timed out");
                     } catch (InterruptedException e) { throw new IOException(e); }
                 }
                 LOCAL.atomicMove(temporary, target, replace);
             }
         };
         try (var store = DurableTournamentRunStore.create(c, 0, BUILD, RESOLVER, () -> false, io);
-                var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var executor = Executors.newFixedThreadPool(2)) {
             UUID session = UUID.randomUUID();
             store.startSession(session, CanonicalJson.object());
             var fixed = store.captureCommittedSet();
@@ -241,16 +247,16 @@ class TournamentStoreDurabilityTest {
                     ? store.publishReports(fixed, exports, CanonicalJson.object())
                     : store.publishReportSnapshot(fixed, exports, CanonicalJson.object()));
             try {
-                assertThat(writing.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(writing.await(5, TimeUnit.SECONDS)).isTrue();
                 executor.submit(() -> { store.commit(result); return null; })
-                        .get(2, java.util.concurrent.TimeUnit.SECONDS);
+                        .get(2, TimeUnit.SECONDS);
             } finally { release.countDown(); }
             if (currentSetRequired) {
-                assertThatThrownBy(() -> report.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertThatThrownBy(() -> report.get(10, TimeUnit.SECONDS))
                         .hasRootCauseMessage("Report committed set is stale or foreign");
                 assertThat(Files.exists(c.output().absolute().resolve("reports/current.json"))).isFalse();
             } else {
-                assertThat(report.get(10, java.util.concurrent.TimeUnit.SECONDS).setDigest()).isEqualTo(fixed.digest());
+                assertThat(report.get(10, TimeUnit.SECONDS).setDigest()).isEqualTo(fixed.digest());
             }
             assertThat(store.committedGames()).hasSize(1);
         }
@@ -497,9 +503,9 @@ class TournamentStoreDurabilityTest {
         }
         Path file = c.output().absolute().resolve("games").resolve(game + ".json");
         var payload =
-                (com.fasterxml.jackson.databind.node.ObjectNode)
+                (ObjectNode)
                         TournamentRecords.decode(Files.readAllBytes(file), run, "game");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) payload.path("result").path("seatScores"))
+        ((ObjectNode) payload.path("result").path("seatScores"))
                 .put("FOREHAND", 99);
         byte[] forged = TournamentRecords.encode(run, "game", payload);
         Files.write(file, forged);

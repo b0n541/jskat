@@ -1,6 +1,7 @@
 package org.jskat.tournament;
 
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.Objects;
 
 public record ConfiguredPath(String configured, Path absolute) {
@@ -8,9 +9,9 @@ public record ConfiguredPath(String configured, Path absolute) {
         Objects.requireNonNull(configured);
         absolute =
                 Path.of(
-                        java.text.Normalizer.normalize(
+                        Normalizer.normalize(
                                 absolute.toAbsolutePath().normalize().toString(),
-                                java.text.Normalizer.Form.NFC));
+                                Normalizer.Form.NFC));
     }
 
     public static ConfiguredPath resolve(String value, Path configurationFile) {

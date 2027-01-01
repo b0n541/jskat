@@ -7,7 +7,9 @@ import javafx.scene.control.*
 import javafx.scene.layout.*
 import javafx.stage.DirectoryChooser
 import org.jskat.tournament.*
+import java.lang.Long.toUnsignedString
 import java.nio.file.Path
+import java.util.Collections
 import java.util.UUID
 
 /** Native requested-input editor. Relative paths always retain this explicit configuration base. */
@@ -102,7 +104,7 @@ class TournamentEditor(initialFile: Path = Path.of("tournament.json").toAbsolute
             val remove = Button("Remove").apply { setOnAction { rows.remove(this@CompetitorRow); roster.children.remove(this@CompetitorRow); updateCount() } }
             val up = Button("Move up").apply { setOnAction {
                 val i = rows.indexOf(this@CompetitorRow)
-                if (i > 0) { java.util.Collections.swap(rows, i, i - 1); roster.children.setAll(rows) }
+                if (i > 0) { Collections.swap(rows, i, i - 1); roster.children.setAll(rows) }
             } }
             installed.setCellFactory { object : ListCell<DefaultTournamentInputResolver.Candidate>() {
                 override fun updateItem(item: DefaultTournamentInputResolver.Candidate?, empty: Boolean) {
@@ -161,7 +163,7 @@ class TournamentEditor(initialFile: Path = Path.of("tournament.json").toAbsolute
     fun load(configuration: TournamentConfiguration, readOnly: Boolean) {
         configurationFile = configuration.configurationFile(); updateBase()
         output.text = configuration.output().configured(); epochs.text = configuration.epochs().toString()
-        seed.text = configuration.seed().map { java.lang.Long.toUnsignedString(it) }.orElse("")
+        seed.text = configuration.seed().map { toUnsignedString(it) }.orElse("")
         rows.clear(); roster.children.clear()
         configuration.competitors().forEach { c ->
             val row = CompetitorRow(c.id(), c.name(), c.implementation())

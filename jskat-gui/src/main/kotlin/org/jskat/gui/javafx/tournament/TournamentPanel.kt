@@ -9,6 +9,7 @@ import javafx.scene.layout.*
 import javafx.stage.DirectoryChooser
 import javafx.stage.FileChooser
 import org.jskat.tournament.*
+import java.lang.Long.toUnsignedString
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -261,7 +262,7 @@ class TournamentPanel(
             verified = true; completed = result.successfullyCompleted()
             verify.text = if (completed) "Verify completed run" else "Verify retained run"
             detail.text = "Run ${result.runId()} · committed ${result.committedSet().games().size}\n" +
-                "Build: ${result.configuration().build().identity()}\nEffective seed: ${java.lang.Long.toUnsignedString(result.configuration().effectiveSeed())}\n" +
+                "Build: ${result.configuration().build().identity()}\nEffective seed: ${toUnsignedString(result.configuration().effectiveSeed())}\n" +
                 result.configuration().competitors().joinToString("\n") { "${it.requested().id()} · ${it.requested().name()} · ${it.concreteClass()} · release ${it.releaseLabel() ?: "none"} · fingerprint ${it.fingerprint() ?: "none"} · snapshot ${it.snapshot() ?: "none"}" } +
                 "\n${result.diagnostics().joinToString("\n")}"
             result.reports().ifPresent(::showReports)

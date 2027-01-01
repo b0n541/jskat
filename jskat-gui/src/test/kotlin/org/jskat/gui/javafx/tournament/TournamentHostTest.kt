@@ -6,31 +6,45 @@ import org.jskat.gui.javafx.JavaFxTestSupport
 import org.jskat.gui.javafx.JSkatMenuFactory
 import org.jskat.gui.javafx.onFxThread
 import javafx.scene.control.TabPane
+import org.jskat.tournament.CancellationToken
+import org.jskat.tournament.DurableTournamentRunStore
+import org.jskat.tournament.TournamentConfiguration
+import org.jskat.tournament.TournamentConfigurationReader
+import org.jskat.tournament.TournamentInvocation
+import org.jskat.tournament.TournamentProgress
+import org.jskat.tournament.TournamentService
+import org.jskat.tournament.TournamentSessionOptions
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
+import java.util.Optional
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class TournamentHostTest {
     @Test fun `inspection resume keeps shared run context when another inspection closes and monitoring reopens`() {
         JavaFxTestSupport.initializeToolkit()
-        val entered = java.util.concurrent.CountDownLatch(1)
-        val cleanup = java.util.concurrent.CountDownLatch(1)
-        val ready = java.util.concurrent.CountDownLatch(1)
-        val cancellation = java.util.concurrent.atomic.AtomicReference<org.jskat.tournament.CancellationToken>()
-        val file = java.nio.file.Path.of("/tmp/retained/config.json")
-        val requested = org.jskat.tournament.TournamentConfigurationReader().read(
+        val entered = CountDownLatch(1)
+        val cleanup = CountDownLatch(1)
+        val ready = CountDownLatch(1)
+        val cancellation = AtomicReference<CancellationToken>()
+        val file = Path.of("/tmp/retained/config.json")
+        val requested = TournamentConfigurationReader().read(
             """{"schemaVersion":1,"ruleset":"standard-skat-v1","epochs":1,"output":"out","competitors":[{"id":"6edcf945-5b86-49a7-a6e2-2e5e85475da2","name":"Retained first","implementation":"random"},{"id":"f234c44a-617c-4bb1-8d7b-c17fa9f2e742","name":"Retained second","implementation":"algorithmic"}]}""", file).value()
         val backend = object : TournamentBackend() {
-            override fun open(directory: java.nio.file.Path) = org.jskat.tournament.TournamentService.OpenedRun(
-                org.jskat.tournament.DurableTournamentRunStore.Inspection(directory, java.util.Optional.of(java.util.UUID.randomUUID()), java.util.Optional.of(requested), emptyList()), java.util.Optional.empty(), emptyList())
-            override fun audit(directory: java.nio.file.Path) = "history"
-            override fun run(configuration: org.jskat.tournament.TournamentConfiguration, invocation: org.jskat.tournament.TournamentInvocation,
-                options: org.jskat.tournament.TournamentSessionOptions, token: org.jskat.tournament.CancellationToken,
-                observer: org.jskat.tournament.TournamentProgress.Observer): org.jskat.tournament.TournamentService.RunResult {
+            override fun open(directory: Path) = TournamentService.OpenedRun(
+                DurableTournamentRunStore.Inspection(directory, Optional.of(UUID.randomUUID()), Optional.of(requested), emptyList()), Optional.empty(), emptyList())
+            override fun audit(directory: Path) = "history"
+            override fun run(configuration: TournamentConfiguration, invocation: TournamentInvocation,
+                options: TournamentSessionOptions, token: CancellationToken,
+                observer: TournamentProgress.Observer): TournamentService.RunResult {
                 assertEquals(requested, configuration)
-                assertEquals(org.jskat.tournament.TournamentInvocation.Action.RESUME, invocation.action())
-                cancellation.set(token); entered.countDown(); assertTrue(cleanup.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                return org.jskat.tournament.TournamentService.RunResult(org.jskat.tournament.TournamentService.Disposition.CANCELLED,
-                    configuration.output().absolute(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(), emptyList(), emptyList())
+                assertEquals(TournamentInvocation.Action.RESUME, invocation.action())
+                cancellation.set(token); entered.countDown(); assertTrue(cleanup.await(10, TimeUnit.SECONDS))
+                return TournamentService.RunResult(TournamentService.Disposition.CANCELLED,
+                    configuration.output().absolute(), Optional.empty(), Optional.empty(), Optional.empty(), emptyList(), emptyList())
             }
         }
         lateinit var host: TournamentTabHost
@@ -43,9 +57,9 @@ class TournamentHostTest {
             val panel = tabs.tabs[0].content as TournamentPanel
             panel.status.textProperty().addListener { _, _, text -> if (text.startsWith("Read-only")) ready.countDown() }
         }
-        assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(ready.await(10, TimeUnit.SECONDS))
         onFxThread { (tabs.tabs[0].content as TournamentPanel).resumeWithRecovery { true } }
-        assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
         onFxThread {
             host.openInspection(requested.output().absolute())
             host.close(tabs.tabs[1])

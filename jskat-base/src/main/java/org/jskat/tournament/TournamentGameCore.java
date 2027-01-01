@@ -10,6 +10,7 @@ import org.jskat.util.*;
 
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.function.Supplier;
 
 /** One synchronous standard game. Players must be isolated, seeded and reset by their leases. */
 public final class TournamentGameCore {
@@ -32,7 +33,7 @@ public final class TournamentGameCore {
     /** Observe inference fallbacks after all game callbacks, immediately before freezing success. */
     public TournamentGameResult play(ScheduledTournamentGame scheduled, List<JSkatPlayer> players,
                                      String inputDigest, UUID attemptId, UUID sessionId,
-                                     java.util.function.Supplier<List<TournamentInferenceFallback>> fallbacks) {
+                                     Supplier<List<TournamentInferenceFallback>> fallbacks) {
         Objects.requireNonNull(scheduled);
         if (players.size() != 3)
             throw new IllegalArgumentException("Three isolated players required");

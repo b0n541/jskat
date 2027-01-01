@@ -1,6 +1,7 @@
 package org.jskat.gui.javafx.tournament
 
 import javafx.application.Platform
+import javafx.collections.ListChangeListener
 import javafx.scene.control.Button
 import org.jskat.gui.javafx.JavaFxTestSupport
 import org.jskat.gui.javafx.onFxThread
@@ -48,7 +49,7 @@ class TournamentPanelTest {
         val owner = onFxThread { TournamentController() }
         val panel = onFxThread {
             TournamentPanel(owner, backend).apply {
-                issuesView.items.addListener(javafx.collections.ListChangeListener { if (issuesView.items.isNotEmpty()) completed.countDown() })
+                issuesView.items.addListener(ListChangeListener { if (issuesView.items.isNotEmpty()) completed.countDown() })
                 (lookup("#tournament-validate") as Button).fire()
             }
         }

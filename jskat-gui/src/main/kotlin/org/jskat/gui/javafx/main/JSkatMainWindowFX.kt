@@ -38,7 +38,10 @@ import org.jskat.ai.ml.ModelUnavailable
 import org.jskat.ai.ml.ModelUnavailableReason
 import org.jskat.gui.javafx.table.SkatTableNode
 import org.jskat.gui.javafx.table.SkatTablePanel
+import org.jskat.gui.javafx.tournament.TournamentController
+import org.jskat.gui.javafx.tournament.TournamentTabHost
 import org.jskat.util.JSkatResourceBundle
+import java.nio.file.Path
 
 class JSkatMainWindowFX(
     initialModelInspection: ModelInspection = ModelInspection.unavailable(
@@ -49,8 +52,8 @@ class JSkatMainWindowFX(
         )
     ),
     developerMode: Boolean = false,
-    tournamentController: org.jskat.gui.javafx.tournament.TournamentController? = null,
-    openTournamentDirectory: (java.nio.file.Path) -> Unit = {}
+    tournamentController: TournamentController? = null,
+    openTournamentDirectory: (Path) -> Unit = {}
 ) : VBox() {
 
     private val jskatMaster: JSkatMaster = JSkatMaster.INSTANCE
@@ -68,7 +71,7 @@ class JSkatMainWindowFX(
     init {
         JSkatEventBus.INSTANCE.register(this)
 
-        val tournamentHost = if (developerMode) org.jskat.gui.javafx.tournament.TournamentTabHost(
+        val tournamentHost = if (developerMode) TournamentTabHost(
             tabs, requireNotNull(tournamentController), openDirectory = openTournamentDirectory
         ) else null
         val menuBar = JSkatMenuFactory.build(developerMode) { tournamentHost?.openMonitor() }

@@ -2,7 +2,11 @@ package org.jskat.tournament;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.nio.ByteBuffer;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 
 /** Explicitly versioned identities. Changing encoding requires a new version. */
 public final class TournamentIdentities {
@@ -57,11 +61,11 @@ public final class TournamentIdentities {
     public static final String ARTIFACT_ENCODING = "jskat-artifacts-v1";
     public static final String SEED_ENCODING = "jskat-seed-v1";
 
-    public static String artifactFingerprint(java.util.List<TournamentArtifact> artifacts) {
+    public static String artifactFingerprint(List<TournamentArtifact> artifacts) {
         var root = CanonicalJson.object();
         root.put("encoding", ARTIFACT_ENCODING);
         var values = root.putArray("artifacts");
-        var names = new java.util.HashSet<String>();
+        var names = new HashSet<String>();
         for (var artifact :
                 artifacts.stream()
                         .sorted(Comparator.comparing(TournamentArtifact::name))
@@ -84,8 +88,8 @@ public final class TournamentIdentities {
         root.put("rootSeed", Long.toUnsignedString(rootSeed));
         root.put("purpose", purpose);
         var values = root.putArray("identifiers");
-        for (var id : identifiers) values.add(java.util.Objects.requireNonNull(id));
-        return java.nio.ByteBuffer.wrap(CanonicalJson.hash(CanonicalJson.bytes(root))).getLong();
+        for (var id : identifiers) values.add(Objects.requireNonNull(id));
+        return ByteBuffer.wrap(CanonicalJson.hash(CanonicalJson.bytes(root))).getLong();
     }
 
     public static String resolvedCanonicalJson(ResolvedTournamentConfiguration configuration) {
