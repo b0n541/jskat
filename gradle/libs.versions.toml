@@ -1,14 +1,14 @@
 [versions]
 assertj = "3.27.7"
-guava = "33.7.2-jre"
-jackson = "2.22.3"
+guava = "33.8.0-jre"
+jackson = "2.23.1"
 javafx = "27"
 javafx-plugin = "0.1.0"
 junit = "6.1.3"
-kotlin = "2.4.21"
-logback = "1.6.5"
-mockito = "5.24.0"
-onnxruntime = "1.31.0"
+kotlin = "2.5.0"
+logback = "1.6.10"
+mockito = "5.25.0"
+onnxruntime = "1.32.0"
 slf4j = "2.0.20"
 
 [libraries]
