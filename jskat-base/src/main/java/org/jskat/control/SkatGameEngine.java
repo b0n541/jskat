@@ -36,13 +36,15 @@ public class SkatGameEngine {
     private SkatRule rules;
 
     /**
-     * Constructor
+     * Creates a game engine and assigns players to their seats.
      *
-     * @param newTableName  Table name
-     * @param variant       Game variant
-     * @param newForeHand   Forehand player
-     * @param newMiddleHand Middle hand player
-     * @param newRearHand   Rear hand player
+     * @param policy rules and options for this game
+     * @param players players in seat order
+     * @param presentation callbacks for presenting the game
+     * @param strict whether to reject illegal player actions
+     * @param resetPlayers whether to initialize each player for a new game
+     * @param moves receives game events as they are applied
+     * @param facts receives diagnostic facts about game execution
      */
     public SkatGameEngine(RulesPolicy policy, List<JSkatPlayer> players, Presentation presentation,
                           boolean strict, boolean resetPlayers,
