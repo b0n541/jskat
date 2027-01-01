@@ -1,6 +1,12 @@
 package org.jskat.gui.javafx.tournament
 
+import com.google.common.eventbus.EventBus
 import javafx.scene.control.*
+import javafx.event.Event
+import javafx.stage.Stage
+import javafx.stage.WindowEvent
+import org.jskat.JSkatExit
+import org.jskat.control.command.general.ExitCommand
 import java.nio.file.Path
 import org.junit.jupiter.api.io.TempDir
 import java.util.concurrent.TimeUnit
@@ -142,12 +148,12 @@ class TournamentTabTest {
     }
 
     @Test
-    fun `pause drains an active game and incompatible reopen lists all blockers`(@TempDir parent: Path) {
+    fun `tab close joins a pause and incompatible reopen lists all blockers`(@TempDir parent: Path) {
         val entered = CountDownLatch(1)
         val displayed = CountDownLatch(1)
         val release = CountDownLatch(1)
         val tab = onFxThread {
-            TournamentTab {
+            TournamentTab(confirmClose = { true }) {
                 EntrantCatalog(listOf("First", "Second").map {
                     Entrant(EntrantIdentity(it, "1", "default"), it) {
                         entered.countDown()
@@ -158,6 +164,7 @@ class TournamentTabTest {
             }
         }
         val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        val tabs = onFxThread { TabPane(tab) }
         val run = onFxThread {
             tab.control<CheckBox>("entrant0").fire()
             tab.control<CheckBox>("entrant1").fire()
@@ -174,6 +181,9 @@ class TournamentTabTest {
             assertThat(displayed.await(10, TimeUnit.SECONDS)).isTrue()
             onFxThread {
                 tab.control<Button>("pause").fire()
+                assertThat(tab.isClosable).isTrue()
+                Event.fireEvent(tab, Event(Tab.TAB_CLOSE_REQUEST_EVENT))
+                assertThat(tabs.tabs).contains(tab)
                 assertThat(tab.control<Label>("progress").isDisabled).isFalse()
                 assertThat(tab.control<Button>("resume").isDisabled).isTrue()
             }
@@ -181,6 +191,7 @@ class TournamentTabTest {
             release.countDown()
         }
         assertThat(run.get(10, TimeUnit.SECONDS).savedGames()).isEqualTo(1)
+        onFxThread { assertThat(tabs.tabs).isEmpty() }
         val incompatible = onFxThread { TournamentTab { EntrantCatalog(emptyList()) } }
         onFxThread { incompatible.openTournament(folder) }.get(10, TimeUnit.SECONDS)
         onFxThread {
@@ -188,5 +199,101 @@ class TournamentTabTest {
             assertThat(incompatible.control<Label>("progress").text).contains("1 / 6")
             assertThat(incompatible.control<Button>("resume").isDisabled).isTrue()
         }
+    }
+
+    @Test
+    fun `window close can be cancelled then waits for a durable pause`(@TempDir parent: Path) {
+        var accept = false
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val catalog = EntrantCatalog(listOf("A", "B").map {
+            Entrant(EntrantIdentity(it, "1", "default"), it) {
+                entered.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                AIPlayerRND()
+            }
+        })
+        val tab = onFxThread { TournamentTab(confirmClose = { accept }) { catalog } }
+        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        val run = tab.startOneDeal(1)
+        var exits = 0
+        try {
+            assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue()
+            onFxThread {
+                val stage = Stage()
+                JSkatExit(stage, TabPane(tab)) { exits++ }
+                stage.fireEvent(WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST))
+                assertThat(tab.control<Button>("pause").isDisabled).isFalse()
+                accept = true
+                stage.fireEvent(WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST))
+                assertThat(exits).isZero()
+                assertThat(tab.control<Button>("pause").isDisabled).isTrue()
+            }
+        } finally {
+            release.countDown()
+        }
+        run.get(10, TimeUnit.SECONDS)
+        onFxThread { assertThat(exits).isOne() }
+        assertThat(TournamentCoordinator(catalog).open(folder).savedGames()).isOne()
+    }
+
+    @Test
+    fun `exit reveals a failed save while another game drains and keeps JSkat open`(@TempDir parent: Path) {
+        val entered = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val held = java.util.concurrent.atomic.AtomicBoolean()
+        val finish = CountDownLatch(1)
+        val catalog = EntrantCatalog(listOf("A", "B").map {
+            Entrant(EntrantIdentity(it, "1", "default"), it) {
+                val first = held.compareAndSet(false, true)
+                entered.countDown()
+                check((if (first) release else finish).await(10, TimeUnit.SECONDS))
+                AIPlayerRND()
+            }
+        })
+        val tab = onFxThread {
+            TournamentTab(confirmClose = { true }, coordinatorFactory = ::fullDiskCoordinator) { catalog }
+        }
+        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        val run = tab.startOneDeal(2)
+        var exits = 0
+        val error = CountDownLatch(1)
+        val tabs = onFxThread { TabPane(Tab("Other"), tab) }
+        try {
+            assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue()
+            onFxThread {
+                tab.control<Label>("problems").textProperty().addListener { _, _, message ->
+                    if ("Disk full" in message) error.countDown()
+                }
+                val bus = EventBus()
+                bus.register(JSkatExit(Stage(), tabs) { exits++ })
+                bus.post(ExitCommand())
+            }
+            finish.countDown()
+            assertThat(error.await(10, TimeUnit.SECONDS)).isTrue()
+            onFxThread {
+                assertThat(tabs.selectionModel.selectedItem).isSameAs(tab)
+                assertThat(tab.control<Label>("problems").text).contains(folder.toString(), "Free up space", "resume")
+                assertThat(tab.control<Label>("progress").text).contains("0 / 6", "Active 1")
+            }
+        } finally {
+            finish.countDown()
+            release.countDown()
+        }
+        run.get(10, TimeUnit.SECONDS)
+        onFxThread {
+            assertThat(exits).isZero()
+            assertThat(tabs.tabs).contains(tab)
+            assertThat(tab.control<Label>("progress").text).contains("Active 0")
+        }
+    }
+
+    private fun TournamentTab.startOneDeal(workers: Int) = onFxThread {
+        control<CheckBox>("entrant0").fire()
+        control<CheckBox>("entrant1").fire()
+        control<TextField>("deals").text = "1"
+        control<TextField>("workers").text = workers.toString()
+        control<Button>("start").fire()
+        running!!
     }
 }

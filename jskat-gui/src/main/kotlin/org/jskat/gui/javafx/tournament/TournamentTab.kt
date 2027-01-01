@@ -18,7 +18,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 
-class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog.standard() }) : Tab(TITLE) {
+class TournamentTab(
+    private val confirmClose: () -> Boolean = {
+        val accept = ButtonType("Pause and close")
+        Alert(Alert.AlertType.CONFIRMATION, "Finish active games and save results before closing?", accept, ButtonType.CANCEL)
+            .apply { headerText = "AI Tournament is running" }
+            .showAndWait().orElse(ButtonType.CANCEL) == accept
+    },
+    private val coordinatorFactory: (EntrantCatalog) -> TournamentCoordinator = ::TournamentCoordinator,
+    private val catalog: () -> EntrantCatalog = { EntrantCatalog.standard() }
+) : Tab(TITLE) {
     companion object {
         private const val TITLE = "AI Tournament"
 
@@ -56,11 +65,19 @@ class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog
     private lateinit var choices: EntrantCatalog
     private lateinit var coordinator: TournamentCoordinator
     private var busy = false
+    private var closing = false
 
     init {
-        content = ScrollPane(VBox(12.0, HBox(10.0, create, open, pause), location, body, problems).apply {
+        content = ScrollPane(VBox(12.0, HBox(10.0, create, open, pause), location, problems, body).apply {
             padding = Insets(20.0)
         }).apply { isFitToWidth = true }
+        setOnCloseRequest { event ->
+            val tabs = tabPane
+            if (running != null) {
+                event.consume()
+                requestClose { tabs.tabs.remove(this) }
+            }
+        }
         create.setOnAction { choose("Choose a parent folder")?.let { newTournament(it) } }
         deals.textProperty().addListener { _ -> validateSetup() }
         workers.textProperty().addListener { _ -> validateSetup(); validateResume() }
@@ -177,7 +194,7 @@ class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog
     private fun play(run: (Int, (TournamentSnapshot) -> Unit) -> TournamentSnapshot) {
         val limit = workers.text.toInt()
         pause.isDisable = false
-        coordinator = TournamentCoordinator(choices)
+        coordinator = coordinatorFactory(choices)
         val updates = TournamentUpdates { snapshot ->
             showMonitor()
             render(snapshot)
@@ -199,6 +216,24 @@ class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog
             pause.isDisable = true
             running = null
         }
+        isClosable = true
+    }
+
+    fun requestClose(close: () -> Unit) {
+        val run = running ?: return close()
+        if (closing || !confirmClose()) return
+        closing = true
+        requestPause()
+        run.whenComplete { snapshot, failure ->
+            closing = false
+            if (failure == null && snapshot.problems().isEmpty()) close()
+            else revealFailure()
+        }
+    }
+
+    private fun revealFailure() {
+        tabPane?.selectionModel?.select(this)
+        (content as ScrollPane).vvalue = 0.0
     }
 
     fun requestPause() {
@@ -222,6 +257,7 @@ class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog
         standings.text = rows.sortedByDescending { it.rating() }.joinToString("\n", "$status Elo · Wins / Draws / Losses\n") {
             "${it.entrant().description()}    ${"%.3f".format(it.rating())}    ${it.wins()} / ${it.draws()} / ${it.losses()}"
         }
+        if (closing && snapshot.problems().isNotEmpty()) revealFailure()
         problems.text = snapshot.problems().joinToString("\n")
     }
 }

@@ -57,7 +57,7 @@ class JSkatMainWindowFX(
     private val bitmaps: JSkatGraphicRepository = JSkatGraphicRepository.INSTANCE
     private val actions = JSkatActions.actionMap
 
-    private val tabs: TabPane = TabPane()
+    internal val tabs: TabPane = TabPane()
     private val toolbar = ToolBar()
     private val toolbarVisibility = JavaFxGlobalControls.ToolbarVisibility()
     private lateinit var issLobby: IssLobbyPanel

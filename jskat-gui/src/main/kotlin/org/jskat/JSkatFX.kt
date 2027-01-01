@@ -5,6 +5,8 @@ import javafx.application.Application
 import javafx.application.Platform
 import javafx.geometry.Rectangle2D
 import javafx.scene.Scene
+import javafx.scene.control.TabPane
+import org.jskat.gui.javafx.tournament.TournamentTab
 import javafx.scene.image.Image
 import javafx.stage.Screen
 import javafx.stage.Stage
@@ -31,13 +33,8 @@ class JSkatFX : Application() {
     private val jskatMaster: JSkatMaster = JSkatMaster.INSTANCE
     private val jskatOptions: JSkatOptions = JSkatOptions.instance()
 
-    private var stage: Stage? = null
-
     override fun start(stage: Stage) {
-        this.stage = stage
         JSkatTheme.install()
-
-        eventBus.register(this)
 
         // TODO: Replace with better approach
         val human = SwingHumanPlayer()
@@ -54,9 +51,11 @@ class JSkatFX : Application() {
         JSkatFX::class.java.getResourceAsStream("/org/jskat/gui/img/gui/jskat_logo.png")?.use {
             stage.icons.add(Image(it))
         }
-        stage.setOnCloseRequest {
-            eventBus.post(ExitCommand())
-        }
+        eventBus.register(JSkatExit(stage, mainWindow.tabs) {
+            jskatOptions.setMainFrameMaximized(stage.isMaximized)
+            jskatOptions.saveJSkatProperties()
+            Platform.exit()
+        })
 
         val screen = Screen.getPrimary()
         val bounds = screen.visualBounds
@@ -98,13 +97,6 @@ class JSkatFX : Application() {
         }
     }
 
-    @Subscribe
-    fun exitJSkatOn(command: ExitCommand) {
-        stage?.let { jskatOptions.setMainFrameMaximized(it.isMaximized) }
-        jskatOptions.saveJSkatProperties()
-        Platform.exit()
-    }
-
     companion object {
         private lateinit var applicationVersion: String
 
@@ -123,4 +115,21 @@ internal fun restoreWindowGeometry(saved: WindowGeometry, screenBounds: Rectangl
     val width = if (saved.hasSize()) saved.width().toDouble() else screenBounds.width
     val height = if (saved.hasSize()) saved.height().toDouble() else screenBounds.height
     return Rectangle2D(x, y, width, height)
+}
+
+internal class JSkatExit(stage: Stage, private val tabs: TabPane, private val exit: () -> Unit) {
+    init {
+        stage.setOnCloseRequest {
+            it.consume()
+            requestExit()
+        }
+    }
+
+    @Subscribe
+    fun exitJSkatOn(command: ExitCommand) = requestExit()
+
+    private fun requestExit() {
+        val tournament = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
+        if (tournament == null) exit() else tournament.requestClose(exit)
+    }
 }
