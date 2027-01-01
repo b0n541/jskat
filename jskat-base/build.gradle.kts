@@ -57,5 +57,4 @@ val generateTournamentBuildIdentity = tasks.register("generateTournamentBuildIde
             if (dirty) "sourceDigest=${digest(inventory.toByteArray(Charsets.UTF_8))}\n" else "")
     }
 }
-sourceSets.main { resources.srcDir(tournamentIdentityDirectory) }
-tasks.named("processResources") { dependsOn(generateTournamentBuildIdentity) }
+sourceSets.main { resources.srcDir(generateTournamentBuildIdentity) }
