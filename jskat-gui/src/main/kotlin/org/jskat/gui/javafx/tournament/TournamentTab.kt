@@ -1,0 +1,227 @@
+package org.jskat.gui.javafx.tournament
+
+
+
+import javafx.application.Platform
+import javafx.animation.Animation
+import javafx.animation.KeyFrame
+import javafx.animation.Timeline
+import javafx.util.Duration
+import javafx.geometry.Insets
+import javafx.geometry.Pos
+import javafx.scene.control.*
+import javafx.scene.layout.HBox
+import javafx.scene.layout.VBox
+import javafx.stage.DirectoryChooser
+import org.jskat.tournament.*
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+
+class TournamentTab(private val catalog: () -> EntrantCatalog = { EntrantCatalog.standard() }) : Tab(TITLE) {
+    companion object {
+        private const val TITLE = "AI Tournament"
+
+        fun menuItem(tabs: TabPane) = MenuItem(TITLE).apply {
+            setOnAction {
+                val tournament = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
+                    ?: TournamentTab().also { tabs.tabs.add(it) }
+                tabs.selectionModel.select(tournament)
+            }
+        }
+    }
+
+    private val create = Button("New…")
+    private val open = Button("Open…")
+    private val location = Label("Create a tournament or open a saved folder.").apply { isWrapText = true }
+    private val deals = TextField("100").apply { id = "deals"; prefColumnCount = 8 }
+    private val workers = TextField(TournamentWorkload.defaultWorkers().toString()).apply {
+        id = "workers"
+        prefColumnCount = 5
+    }
+    private val entrants = VBox(6.0)
+    private val preview = Label().apply { id = "preview"; isWrapText = true }
+    private val start = Button("Start").apply { id = "start" }
+    private val problems = Label().apply { id = "problems"; isWrapText = true }
+    private val body = VBox(12.0)
+    private val pause = Button("Pause").apply { id = "pause"; isDisable = true }
+    private val resume = Button("Resume").apply { id = "resume"; isDisable = true }
+    private val progress = Label().apply { id = "progress"; isWrapText = true }
+    private val standings = Label().apply { id = "standings"; isWrapText = true }
+    private var resumable = false
+    var running: CompletableFuture<TournamentSnapshot>? = null
+        private set
+    private var selection = emptyMap<CheckBox, EntrantIdentity>()
+    private lateinit var folder: Path
+    private lateinit var choices: EntrantCatalog
+    private lateinit var coordinator: TournamentCoordinator
+    private var busy = false
+
+    init {
+        content = ScrollPane(VBox(12.0, HBox(10.0, create, open, pause), location, body, problems).apply {
+            padding = Insets(20.0)
+        }).apply { isFitToWidth = true }
+        create.setOnAction { choose("Choose a parent folder")?.let { newTournament(it) } }
+        deals.textProperty().addListener { _ -> validateSetup() }
+        workers.textProperty().addListener { _ -> validateSetup(); validateResume() }
+        open.setOnAction { choose("Open tournament")?.let { openTournament(it) } }
+        pause.setOnAction { requestPause() }
+        start.setOnAction {
+            val ids = selected()
+            val count = deals.text.toInt()
+            play { limit, updates -> coordinator.start(folder, ids, count, limit, updates) }
+        }
+        resume.setOnAction { play { limit, updates -> coordinator.resume(folder, limit, updates) } }
+    }
+
+    private fun choose(prompt: String) = DirectoryChooser().apply { title = prompt }
+        .showDialog(tabPane.scene.window)?.toPath()
+
+    fun newTournament(parent: Path): CompletableFuture<Path> {
+        return background("Creating tournament…", {
+            catalog() to Files.createTempDirectory(parent, "jskat-")
+        }) { (choices, path) ->
+            folder = path
+            this.choices = choices
+            location.text = path.toString()
+            selection = choices.entries().mapIndexed { index, entry ->
+                val box = CheckBox("${entry.displayName()} · ${entry.identity().description()}").apply {
+                    id = "entrant$index"
+                    selectedProperty().addListener { _ -> validateSetup() }
+                }
+                box to entry.identity()
+            }.toMap()
+            entrants.children.setAll(selection.keys)
+            body.children.setAll(Label("Entrants"), entrants,
+                HBox(10.0, Label("Deals"), deals, Label("Workers"), workers).apply { alignment = Pos.CENTER_LEFT },
+                preview, start)
+            validateSetup()
+            path
+        }
+    }
+
+    private fun EntrantIdentity.description() = "${aiId()} v${implementationVersion()} (${configurationId()})" +
+        (modelRelease()?.let { " · model $it" } ?: "")
+
+    private fun selected() = selection.filterKeys { it.isSelected }.values.toList()
+
+    private fun validateSetup() {
+        try {
+            val plan = TournamentWorkload.preview(selected(), deals.text.toLongOrNull() ?: 0,
+                workers.text.toIntOrNull() ?: 0)
+            preview.text = (if (plan.largeRun()) "Large tournament! " else "") +
+                "${plan.comparisons()} comparisons · ${plan.games()} games · ${plan.startBytes()} bytes including reserve"
+            start.isDisable = busy
+        } catch (error: IllegalArgumentException) {
+            preview.text = error.message
+            start.isDisable = true
+        }
+    }
+
+    private fun <T, R> background(message: String, work: () -> T, display: (T) -> R): CompletableFuture<R> {
+        check(!busy)
+        setBusy(true)
+        problems.text = message
+        return CompletableFuture.supplyAsync(work).handleAsync({ result, failure ->
+            setBusy(false)
+            if (failure != null) {
+                problems.text = "${failure.cause ?: failure}\nCheck the folder and settings, then retry."
+                throw failure
+            }
+            problems.text = ""
+            display(result)
+        }, Platform::runLater)
+    }
+
+    private fun setBusy(value: Boolean) {
+        busy = value
+        create.isDisable = value
+        open.isDisable = value
+        entrants.isDisable = value
+        workers.isDisable = value
+        deals.isDisable = value
+        validateSetup()
+        validateResume()
+        isClosable = !value
+    }
+
+    fun openTournament(path: Path): CompletableFuture<TournamentSnapshot> {
+        return background("Reading $path…", {
+            val entries = catalog()
+            entries to TournamentCoordinator(entries).open(path)
+        }) { (entries, snapshot) ->
+            choices = entries
+            folder = path
+            location.text = path.toString()
+            resumable = snapshot.problems().isEmpty() && snapshot.state() == TournamentSnapshot.State.PAUSED
+            showMonitor()
+            render(snapshot)
+            snapshot
+        }
+    }
+
+    private fun showMonitor() {
+        if (progress !in body.children) {
+            val controls = HBox(10.0, Label("Workers"), workers, resume).apply {
+                alignment = Pos.CENTER_LEFT
+            }
+            body.children.setAll(controls, progress, standings)
+        }
+        validateResume()
+    }
+
+    private fun validateResume() {
+        resume.isDisable = busy || !resumable || (workers.text.toIntOrNull() ?: 0) <= 0
+    }
+
+    private fun play(run: (Int, (TournamentSnapshot) -> Unit) -> TournamentSnapshot) {
+        val limit = workers.text.toInt()
+        pause.isDisable = false
+        coordinator = TournamentCoordinator(choices)
+        val updates = TournamentUpdates { snapshot ->
+            showMonitor()
+            render(snapshot)
+        }
+        val timer = Timeline(KeyFrame(Duration.seconds(1.0), { updates.tick() })).apply {
+            cycleCount = Animation.INDEFINITE
+            play()
+        }
+        running = background("Preparing tournament…", {
+            run(limit, updates::publish)
+        }) { snapshot ->
+            resumable = snapshot.state() == TournamentSnapshot.State.PAUSED
+            showMonitor()
+            render(snapshot)
+            snapshot
+        }.whenComplete { _, _ ->
+            timer.stop()
+            updates.close()
+            pause.isDisable = true
+            running = null
+        }
+    }
+
+    fun requestPause() {
+        if (running == null || pause.isDisabled) return
+        pause.isDisable = true
+        problems.text = "Pausing…"
+        coordinator.pause()
+    }
+
+    private fun render(snapshot: TournamentSnapshot) {
+        val rows = snapshot.standings()
+        val missing = snapshot.firstMissing()?.let { id ->
+            val a = rows[id.first()].entrant().description()
+            val b = rows[id.second()].entrant().description()
+            "\nFirst missing: deal ${id.deal()}, $a vs $b, seating ${id.seating()}"
+        }.orEmpty()
+        if (snapshot.state() != TournamentSnapshot.State.RUNNING) pause.isDisable = true
+        progress.text = "${snapshot.state()} · Saved games ${snapshot.savedGames()} / ${snapshot.totalGames()}" +
+            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}$missing"
+        val status = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final" else "Provisional"
+        standings.text = rows.sortedByDescending { it.rating() }.joinToString("\n", "$status Elo · Wins / Draws / Losses\n") {
+            "${it.entrant().description()}    ${"%.3f".format(it.rating())}    ${it.wins()} / ${it.draws()} / ${it.losses()}"
+        }
+        problems.text = snapshot.problems().joinToString("\n")
+    }
+}
