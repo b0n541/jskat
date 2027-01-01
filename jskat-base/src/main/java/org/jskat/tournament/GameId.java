@@ -1,7 +1,9 @@
 package org.jskat.tournament;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 /** One-based deal and seating, zero-based indices in saved entrant order. */
-public record GameId(int deal, int first, int second, int seating) {
+public record GameId(int deal, @JsonProperty(required = true) int first, int second, int seating) {
     static final GameId FIRST = new GameId(1, 0, 1, 1);
 
     GameId next(int entrants) {

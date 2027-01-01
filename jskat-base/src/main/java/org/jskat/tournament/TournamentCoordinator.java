@@ -25,7 +25,6 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Blocking operations intended for use off the application thread. */
 public final class TournamentCoordinator {
-    private static final String RESULTS = "results.jsonl";
     private final Future<GameAttempt> pauseSignal = CompletableFuture.completedFuture(null);
     private final LinkedBlockingQueue<Future<GameAttempt>> events = new LinkedBlockingQueue<>();
     private boolean running;
@@ -33,6 +32,7 @@ public final class TournamentCoordinator {
     private final List<TournamentPreset> presets;
     private final EntrantCatalog catalog;
     private final Supplier<Deal> generator;
+    private final ResultsFile.Disk disk;
 
     public TournamentCoordinator(EntrantCatalog catalog) {
         this(catalog, TournamentCoordinator::shuffle);
@@ -44,6 +44,12 @@ public final class TournamentCoordinator {
 
     /** The first preset is the default for new tournaments only. */
     TournamentCoordinator(EntrantCatalog catalog, Supplier<Deal> generator, List<TournamentPreset> presets) {
+        this(catalog, generator, presets, new ResultsFile.Disk());
+    }
+
+    TournamentCoordinator(EntrantCatalog catalog, Supplier<Deal> generator, List<TournamentPreset> presets,
+                          ResultsFile.Disk disk) {
+        this.disk = disk;
         this.presets = List.copyOf(presets);
         this.catalog = catalog;
         this.generator = generator;
@@ -51,8 +57,9 @@ public final class TournamentCoordinator {
 
     public TournamentSnapshot open(Path folder) throws IOException {
         var record = TournamentRecord.read(folder);
-        try (var channel = FileChannel.open(folder.resolve(RESULTS), READ)) {
-            return TournamentResults.read(record, channel).snapshot(0, false, compatibility(record));
+        try (var file = ResultsFile.open(folder, READ)) {
+            var problems = compatibility(record);
+            return TournamentResults.read(record, file.channel, folder, problems).snapshot(0, false, problems);
         }
     }
 
@@ -81,18 +88,19 @@ public final class TournamentCoordinator {
 
     public TournamentSnapshot resume(Path folder, int workers, Consumer<TournamentSnapshot> progress) throws IOException {
         begin();
-        try (var channel = FileChannel.open(folder.resolve(RESULTS), READ, WRITE);
-             var lock = channel.tryLock()) {
+        try (var file = ResultsFile.open(folder, READ, WRITE);
+             var lock = file.channel.tryLock()) {
             if (lock == null) throw new IOException("Tournament already locked: " + folder);
             var record = TournamentRecord.read(folder);
             TournamentWorkload.preview(record.entrants(), record.dealCount(), workers);
             var problems = compatibility(record);
+            var results = TournamentResults.read(record, file.channel, folder, problems);
             if (!problems.isEmpty()) throw new IllegalArgumentException(String.join("\n", problems));
-            var results = TournamentResults.read(record, channel);
             var snapshot = results.snapshot();
-            TournamentWorkload.checkResumeSpace(folder, snapshot.totalGames() - snapshot.savedGames());
-            channel.truncate(channel.position());
-            return play(record, results, catalog.resolve(record.entrants()), workers, channel, progress);
+            long required = TournamentWorkload.resumeBytes(snapshot.totalGames() - snapshot.savedGames());
+            TournamentWorkload.checkSpace(folder, required, disk.availableBytes(folder));
+            file.channel.truncate(file.channel.position());
+            return play(record, results, catalog.resolve(record.entrants()), workers, folder, file.channel, progress);
         } catch (OverlappingFileLockException conflict) {
             throw new IOException("Tournament already locked: " + folder, conflict);
         } finally {
@@ -128,27 +136,29 @@ public final class TournamentCoordinator {
                 throw new IOException("Choose a fresh tournament directory: " + folder);
             }
         }
-        try (var channel = FileChannel.open(folder.resolve(RESULTS), CREATE_NEW, WRITE);
-             var lock = channel.tryLock()) {
+        try (var file = ResultsFile.open(folder, CREATE_NEW, WRITE);
+             var lock = file.channel.tryLock()) {
             if (lock == null) throw new IOException("Tournament already locked: " + folder);
             verify(ids);
             workload.checkStartSpace(folder);
             var entrants = catalog.resolve(ids);
             var record = TournamentRecord.create(folder, ids, deals, workers, generator, presets.getFirst());
-            return play(record, new TournamentResults(record), entrants, workers, channel, progress);
+            return play(record, new TournamentResults(record), entrants, workers, folder, file.channel, progress);
         } catch (OverlappingFileLockException conflict) {
             throw new IOException("Tournament already locked: " + folder, conflict);
         }
     }
 
     private TournamentSnapshot play(TournamentRecord record, TournamentResults results, List<Entrant> entrants,
-                                    int workers, FileChannel channel, Consumer<TournamentSnapshot> progress) throws IOException {
+                                    int workers, Path folder, FileChannel channel,
+                                    Consumer<TournamentSnapshot> progress) throws IOException {
         var runner = presets.stream().filter(preset -> preset.matches(record)).findFirst().orElseThrow().runner();
         try (var pool = Executors.newFixedThreadPool(workers)) {
             var completed = new ExecutorCompletionService<GameAttempt>(pool, events);
             var problems = new ArrayList<String>();
             var next = GameId.FIRST;
             int active = 0;
+            boolean saveFailed = false;
             while (true) {
                 while (active < workers && next.deal() <= record.dealCount()) {
                     var id = next;
@@ -173,8 +183,15 @@ public final class TournamentCoordinator {
                     problems.add("Failed game " + attempt.id() + ": " + attempt.failure()
                             + ". Fix the cause and resume.");
                     pause();
-                } else {
-                    results.append(channel, attempt.id(), attempt.outcome());
+                } else if (!saveFailed) {
+                    try {
+                        results.append(disk, channel, attempt.id(), attempt.outcome());
+                    } catch (IOException failure) {
+                        saveFailed = true;
+                        problems.add("Cannot save " + attempt.id() + " in " + folder + ": " + failure
+                                + ". Free up space or fix the storage error, then resume.");
+                        pause();
+                    }
                 }
             }
         } catch (InterruptedException interrupted) {
