@@ -79,15 +79,6 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
      */
     protected boolean bidCalculated = false;
 
-    /**
-     * Initializes shared models (bidding dense, card play transformer).
-     * Subclasses should call this and then initialize their own game evaluation model.
-     */
-    /**
-     * Loads the shared bidding and card-play models.
-     * Subclasses should call this before running inference.
-     * @param models resolved paths to required model assets
-     */
     protected ONNXConstructionPolicy constructionPolicy = ONNXConstructionPolicy.INTERACTIVE;
     private java.util.function.BiConsumer<String, Throwable> fallbackSink = (phase, error) -> {};
 
@@ -99,6 +90,12 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
         fallbackSink.accept(knowledge.getGameState() == null ? phase : knowledge.getGameState().name(), error);
     }
 
+    /**
+     * Loads the shared bidding and card-play models.
+     * Subclasses should call this before initializing their own game evaluation model and running inference.
+     *
+     * @param models resolved paths to required model assets
+     */
     protected void initializeSharedModels(final ResolvedModelSet models) {
         try {
             this.biddingDenseModel = new ONNXModelWrapper(models.biddingDense().toString(),
