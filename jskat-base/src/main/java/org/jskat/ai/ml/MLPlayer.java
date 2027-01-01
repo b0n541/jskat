@@ -30,17 +30,18 @@ public class MLPlayer extends AbstractMLPlayer {
     public MLPlayer(final ResolvedModelSet models) {
         setPlayerName("MLPlayer");
 
-        // Initialize shared models (bidding dense, card play transformer)
-        initializeSharedModels(models);
-
-        // Initialize game evaluation dense model
         try {
+            initializeSharedModels(models);
             this.gameEvalDenseModel = new ONNXModelWrapper(models.gameEvalDense().toString(),
                     ONNXModelWrapper.ModelType.GAME_EVAL_DENSE);
             logger.info("MLPlayer initialized successfully");
         } catch (OrtException | IOException e) {
+            close();
             logger.error("Failed to load game evaluation dense model", e);
             throw new RuntimeException("Cannot initialize MLPlayer without game evaluation model", e);
+        } catch (RuntimeException | LinkageError failure) {
+            close();
+            throw failure;
         }
     }
 

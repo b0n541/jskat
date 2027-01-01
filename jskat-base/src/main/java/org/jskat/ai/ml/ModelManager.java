@@ -139,7 +139,7 @@ public final class ModelManager {
         for (final String fileName : REQUIRED_MODEL_FILES) {
             paths.put(fileName, releaseDirectory.resolve(fileName));
         }
-        return ModelInspection.available(new ResolvedModelSet(version, paths));
+        return ModelInspection.available(new ResolvedModelSet(version, paths, manifest));
     }
 
     /**
@@ -400,7 +400,8 @@ public final class ModelManager {
         }
     }
 
-    private static String sha256(final Path path) throws IOException {
+    /** Compute the SHA-256 of a local model artifact. */
+    public static String sha256(final Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
             final MessageDigest digest = MessageDigest.getInstance("SHA-256");
             final byte[] buffer = new byte[32 * 1024];

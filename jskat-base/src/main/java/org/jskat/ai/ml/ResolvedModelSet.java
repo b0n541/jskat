@@ -2,6 +2,7 @@ package org.jskat.ai.ml;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Objects;
 
 /**
@@ -12,7 +13,11 @@ public final class ResolvedModelSet {
     private final String version;
     private final Map<String, Path> artifacts;
 
-    ResolvedModelSet(final String version, final Map<String, Path> artifacts) {
+    private final Map<String, String> checksums;
+
+    ResolvedModelSet(String version, Map<String, Path> artifacts, ModelReleaseManifest manifest) {
+        this.checksums = manifest == null ? Map.of() : manifest.assets().stream()
+                .collect(Collectors.toUnmodifiableMap(ModelAsset::name, ModelAsset::sha256));
         this.version = Objects.requireNonNull(version, "version");
         this.artifacts = Map.copyOf(artifacts);
     }
@@ -28,7 +33,12 @@ public final class ResolvedModelSet {
         if (version == null || version.isBlank() || artifacts.isEmpty()) {
             throw new IllegalArgumentException("A resolved model set needs a version and at least one artifact");
         }
-        return new ResolvedModelSet(version, artifacts);
+        return new ResolvedModelSet(version, artifacts, null);
+    }
+
+    /** Returns the validated manifest checksums, empty for embedded model sets. */
+    public Map<String, String> checksums() {
+        return checksums;
     }
 
     /**

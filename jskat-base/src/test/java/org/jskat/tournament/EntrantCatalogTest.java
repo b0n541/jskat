@@ -1,0 +1,94 @@
+package org.jskat.tournament;
+
+import org.jskat.ai.ml.ModelManager;
+import org.jskat.ai.ml.ResolvedModelSet;
+import org.jskat.ai.rnd.AIPlayerRND;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class EntrantCatalogTest {
+    private final EntrantIdentity baseline = new EntrantIdentity("test", "1", "default");
+
+    @Test
+    void renamedAndReorderedVariantsResolveInSavedOrderWithIndependentPlayers() {
+        var saved = List.of(baseline, new EntrantIdentity("test", "1", "fast"),
+                new EntrantIdentity("test", "2", "default"));
+        var catalog = new EntrantCatalog(saved.reversed().stream()
+                .map(identity -> new Entrant(identity, "Renamed", AIPlayerRND::new)).toList());
+
+        assertThat(catalog.verify(saved)).isEmpty();
+        var resolved = catalog.resolve(saved);
+        assertThat(resolved).extracting(Entrant::identity).containsExactlyElementsOf(saved);
+        var factory = resolved.getFirst().factory();
+        assertThat(factory.get()).isNotSameAs(factory.get());
+    }
+
+    @Test
+    void reportsDuplicateAndEveryMissingVersionOrConfigurationTogether() {
+        var catalog = new EntrantCatalog(List.of(new Entrant(baseline, "Test", AIPlayerRND::new)));
+        var problems = catalog.verify(List.of(baseline, baseline, new EntrantIdentity("test", "old", "default"),
+                new EntrantIdentity("test", "1", "retired")));
+
+        assertThat(problems).hasSize(3);
+        assertThat(String.join("\n", problems)).contains("Duplicate", "old", "retired");
+    }
+
+    @Test
+    void verifiesActualFilesAgainstSavedChecksums(@TempDir Path directory) throws IOException {
+        var artifacts = new HashMap<String, Path>();
+        for (String name : ModelManager.REQUIRED_MODEL_FILES) {
+            artifacts.put(name, Files.writeString(directory.resolve(name), "abc"));
+        }
+        var models = ResolvedModelSet.of("1.4.0", artifacts);
+        var catalog = EntrantCatalog.standard(models);
+        var pro = catalog.entries().stream().map(Entrant::identity)
+                .filter(id -> id.aiId().equals("ml-pro")).findFirst().orElseThrow();
+
+        assertThat(pro.modelRelease()).isEqualTo("1.4.0");
+        assertThat(pro.checksums()).containsEntry("bidding_transformer.onnx",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        Files.delete(models.biddingTransformer());
+        Files.writeString(models.cardPlayTransformer(), "def");
+        assertThat(String.join("\n", catalog.verify(List.of(pro))))
+                .contains("bidding_transformer.onnx", "card_play_transformer.onnx");
+    }
+
+    @Test
+    void proRejectsBrokenBiddingTransformerEvenWhenDenseLoads(@TempDir Path directory) throws IOException {
+        // Minimal ONNX graph with one float input, Identity node and one float output.
+        var graph = java.util.HexFormat.of().parseHex(
+                "08083a370a100a017812017922084964656e746974791201675a0f0a0178120a0a08"
+                        + "080112040a020801620f0a0179120a0a08080112040a0208014202100d");
+        var artifacts = new HashMap<String, Path>();
+        for (String name : ModelManager.REQUIRED_MODEL_FILES) {
+            artifacts.put(name, Files.write(directory.resolve(name), graph));
+        }
+        var models = ResolvedModelSet.of("1.4.0", artifacts);
+        Files.writeString(models.biddingTransformer(), "broken");
+        var catalog = EntrantCatalog.standard(models);
+        var selected = catalog.entries().stream().map(Entrant::identity).toList();
+
+        assertThat(catalog.verify(selected)).singleElement().asString().contains("ml-pro", "bidding_transformer");
+    }
+
+    @Test
+    void reportsMissingReleaseWhenReopeningWithoutModels() {
+        var pro = new EntrantIdentity("ml-pro", "1", "transformer", "1.4.0", java.util.Map.of("model", "sha"));
+        assertThat(EntrantCatalog.standard(null).verify(List.of(pro))).singleElement().asString()
+                .contains("ml-pro", "1.4.0");
+    }
+
+    @Test
+    void rejectsMissingVersion() {
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> new EntrantIdentity("test", " ", "default"));
+    }
+}

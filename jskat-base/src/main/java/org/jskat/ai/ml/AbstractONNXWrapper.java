@@ -50,7 +50,9 @@ public abstract class AbstractONNXWrapper implements AutoCloseable {
         }
 
         logger.info("Loading {} from {}", modelName, modelPath);
-        this.session = env.createSession(modelPath, new OrtSession.SessionOptions());
+        try (var options = new OrtSession.SessionOptions()) {
+            this.session = env.createSession(modelPath, options);
+        }
         logger.info("{} loaded successfully", modelName);
     }
 

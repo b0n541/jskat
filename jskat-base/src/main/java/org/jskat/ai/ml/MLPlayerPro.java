@@ -24,6 +24,8 @@ public class MLPlayerPro extends AbstractMLPlayer {
 
     private static final Logger logger = LoggerFactory.getLogger(MLPlayerPro.class);
 
+    private final boolean requireTransformer;
+
     // Game evaluation transformer model
     private CardSetEvaluatorWrapper gameEvalTransformerModel;
 
@@ -35,7 +37,26 @@ public class MLPlayerPro extends AbstractMLPlayer {
       * @param models models value.
      */
     public MLPlayerPro(final ResolvedModelSet models) {
+        this(models, false);
+    }
+
+    /** Create a player that never falls back to dense bidding. */
+    public static MLPlayerPro requiringTransformer(ResolvedModelSet models) {
+        return new MLPlayerPro(models, true);
+    }
+
+    private MLPlayerPro(ResolvedModelSet models, boolean requireTransformer) {
+        this.requireTransformer = requireTransformer;
         setPlayerName("MLPlayerPro");
+        try {
+            initializeModels(models);
+        } catch (RuntimeException | LinkageError failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void initializeModels(ResolvedModelSet models) {
 
         // Initialize shared models (bidding dense, card play transformer)
         initializeSharedModels(models);
@@ -54,6 +75,9 @@ public class MLPlayerPro extends AbstractMLPlayer {
                 this.biddingTransformerModel = new PreSkatTransformerWrapper(models.biddingTransformer().toString());
                 logger.info("Bidding transformer loaded - using attention-based bidding");
             } catch (OrtException | IOException e) {
+                if (requireTransformer) {
+                    throw new IllegalStateException("Cannot load bidding_transformer.onnx", e);
+                }
                 logger.warn("Bidding transformer could not be loaded, falling back to dense bidding model");
                 this.biddingTransformerModel = null;
             }
@@ -139,6 +163,9 @@ public class MLPlayerPro extends AbstractMLPlayer {
                 return;
 
             } catch (OrtException e) {
+                if (requireTransformer) {
+                    throw new IllegalStateException("Bidding transformer inference failed", e);
+                }
                 logger.warn("Bidding transformer inference failed, falling back to dense bidding model", e);
             }
         }
