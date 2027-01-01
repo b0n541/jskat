@@ -10,6 +10,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
@@ -37,9 +41,14 @@ public final class TournamentCoordinator {
 
     public TournamentSnapshot start(Path folder, List<EntrantIdentity> selection, int deals, int workers)
             throws IOException {
+        return start(folder, selection, deals, workers, snapshot -> {});
+    }
+
+    /** Publishes immutable snapshots on the coordinating thread. */
+    public TournamentSnapshot start(Path folder, List<EntrantIdentity> selection, int deals, int workers,
+                                    Consumer<TournamentSnapshot> progress) throws IOException {
         var ids = List.copyOf(selection);
         var workload = TournamentWorkload.preview(ids, deals, workers);
-        if (workers != 1) throw new IllegalArgumentException("Only a single worker is supported");
         verify(ids);
         workload.checkStartSpace(folder);
         Files.createDirectories(folder);
@@ -55,25 +64,41 @@ public final class TournamentCoordinator {
             workload.checkStartSpace(folder);
             var entrants = catalog.resolve(ids);
             var record = TournamentRecord.create(folder, ids, deals, workers, generator);
-            var results = new TournamentResults(record);
-            for (int number = 1; number <= deals; number++) {
-                var deal = record.deals().get(number);
-                for (int first = 0; first < entrants.size(); first++) {
-                    for (int second = first + 1; second < entrants.size(); second++) {
-                        for (int seat = 1; seat <= 6; seat++) {
-                            var id = new GameId(number, first, second, seat);
-                            var attempt = Comparison.play(id, deal, entrants);
-                            if (attempt.failure() != null) {
-                                throw new IOException("Failed game " + id, attempt.failure());
-                            }
-                            results.append(channel, id, attempt.outcome());
-                        }
-                    }
-                }
-            }
-            return results.snapshot();
+            return play(record, new TournamentResults(record), entrants, workers, channel, progress);
         } catch (OverlappingFileLockException conflict) {
             throw new IOException("Tournament already locked: " + folder, conflict);
+        }
+    }
+
+    private TournamentSnapshot play(TournamentRecord record, TournamentResults results, List<Entrant> entrants,
+                                    int workers, FileChannel channel, Consumer<TournamentSnapshot> progress) throws IOException {
+        try (var pool = Executors.newFixedThreadPool(workers)) {
+            var completed = new ExecutorCompletionService<GameAttempt>(pool);
+            var next = GameId.FIRST;
+            int active = 0;
+            while (true) {
+                while (active < workers && next.deal() <= record.dealCount()) {
+                    var id = next;
+                    var deal = record.deals().get(id.deal());
+                    completed.submit(() -> Comparison.play(id, deal, entrants));
+                    active++;
+                    next = id.next(entrants.size());
+                }
+                var snapshot = results.snapshot(active);
+                progress.accept(snapshot);
+                if (active == 0) return snapshot;
+                var attempt = completed.take().get();
+                active--;
+                if (attempt.failure() != null) {
+                    throw new IOException("Failed game " + attempt.id(), attempt.failure());
+                }
+                results.append(channel, attempt.id(), attempt.outcome());
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Tournament interrupted", interrupted);
+        } catch (ExecutionException failed) {
+            throw new IOException("Tournament worker failed", failed.getCause());
         }
     }
 

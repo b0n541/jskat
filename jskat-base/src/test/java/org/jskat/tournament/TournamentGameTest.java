@@ -22,6 +22,9 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.function.Supplier;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,7 +115,7 @@ class TournamentGameTest extends org.jskat.AbstractJSkatTest {
     }
 
     @Test
-    void privateTablesDeliverOnlyTheirOwnEventsAndReleaseListenersAfterSuccessAndFailure() {
+    void privateTablesDeliverOnlyTheirOwnEventsAndReleaseListenersAfterSuccessAndFailure() throws Exception {
         var first = new EventBus();
         var second = new EventBus();
         var tags = new ArrayList<String>();
@@ -121,14 +124,28 @@ class TournamentGameTest extends org.jskat.AbstractJSkatTest {
             @Subscribe public void active(ActivePlayerChangedEvent event) { tags.add(event.tableName); }
             @Subscribe public void dealt(CardDealEvent event) { event.skat.forEach(skat::add); }
         });
-        var successful = SkatGame.tournament("first", first, new PassingPlayer(), new PassingPlayer(), new PassingPlayer());
+        var barrier = new CyclicBarrier(2);
+        class SynchronizedBidder extends PassingPlayer {
+            @Override public int bidMore(int bid) {
+                try {
+                    barrier.await(5, TimeUnit.SECONDS);
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+                return 0;
+            }
+        }
+        var successful = SkatGame.tournament("first", first, new PassingPlayer(), new SynchronizedBidder(), new PassingPlayer());
         var failed = SkatGame.tournament("second", second, new NullPlayer() {
             @Override public GameContract announceGame() { return new GameContract(GameType.RAMSCH); }
-        }, new PassingPlayer(), new PassingPlayer());
+        }, new SynchronizedBidder(), new PassingPlayer());
         successful.setCardDeck(deal.deck());
         failed.setCardDeck(deal.deck());
-        successful.run();
-        assertEquals("Invalid ISPA contract", assertThrows(IllegalArgumentException.class, failed::run).getMessage());
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var result = worker.submit(() -> successful.run());
+            assertEquals("Invalid ISPA contract", assertThrows(IllegalArgumentException.class, failed::run).getMessage());
+            result.get(10, TimeUnit.SECONDS);
+        }
         assertFalse(tags.isEmpty());
         assertTrue(tags.stream().allMatch("first"::equals));
         assertEquals(deal.skat(), skat);

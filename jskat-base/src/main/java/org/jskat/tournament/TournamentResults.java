@@ -19,9 +19,14 @@ final class TournamentResults {
     private final int[] values;
     private final int pairs;
     private int saved;
+    private final ArrayList<Standing> standings = new ArrayList<>();
+    private final ArrayList<GameOutcome> comparison = new ArrayList<>(6);
+    private int cursor;
+    private GameId firstMissing = GameId.FIRST;
 
     TournamentResults(TournamentRecord record) {
         this.record = record;
+        record.entrants().forEach(id -> standings.add(new Standing(id, Comparison.INITIAL_RATING, 0, 0, 0)));
         int n = record.entrants().size();
         pairs = n * (n - 1) / 2;
         outcomes = new byte[record.dealCount() * pairs * 6];
@@ -91,29 +96,30 @@ final class TournamentResults {
     }
 
     TournamentSnapshot snapshot() {
-        var standings = new ArrayList<Standing>();
-        record.entrants().forEach(id -> standings.add(new Standing(id, Comparison.INITIAL_RATING, 0, 0, 0)));
-        int position = 0;
-        var games = new ArrayList<GameOutcome>(6);
-        schedule:
-        for (int deal = 1; deal <= record.dealCount(); deal++) {
-            for (int a = 0; a < standings.size(); a++) {
-                for (int b = a + 1; b < standings.size(); b++) {
-                    games.clear();
-                    for (int seat = 0; seat < 6; seat++) {
-                        int code = outcomes[position];
-                        if (code == 0) break schedule;
-                        games.add(new GameOutcome(code == 1 ? null : code - 2, values[position++]));
-                    }
-                    var first = standings.get(a);
-                    var second = standings.get(b);
-                    var result = Comparison.rate(first.rating(), second.rating(), games).orElseThrow();
-                    standings.set(a, first.rated(result.firstRating(), result.firstPoints(), result.secondPoints()));
-                    standings.set(b, second.rated(result.secondRating(), result.secondPoints(), result.firstPoints()));
-                }
+        return snapshot(0);
+    }
+
+    TournamentSnapshot snapshot(int active) {
+        // Both live updates and a reopen consume the saved prefix only once.
+        while (cursor < outcomes.length && outcomes[cursor] != 0) {
+            int code = outcomes[cursor];
+            comparison.add(new GameOutcome(code == 1 ? null : code - 2, values[cursor]));
+            if (comparison.size() == 6) {
+                int a = firstMissing.first();
+                int b = firstMissing.second();
+                var first = standings.get(a);
+                var second = standings.get(b);
+                var result = Comparison.rate(first.rating(), second.rating(), comparison).orElseThrow();
+                standings.set(a, first.rated(result.firstRating(), result.firstPoints(), result.secondPoints()));
+                standings.set(b, second.rated(result.secondRating(), result.secondPoints(), result.firstPoints()));
+                comparison.clear();
             }
+            cursor++;
+            firstMissing = cursor == outcomes.length ? null : firstMissing.next(standings.size());
         }
-        var state = saved == outcomes.length ? TournamentSnapshot.State.COMPLETED : TournamentSnapshot.State.PAUSED;
-        return new TournamentSnapshot(state, saved, outcomes.length, position / 6, outcomes.length / 6, standings);
+        var state = saved == outcomes.length ? TournamentSnapshot.State.COMPLETED
+                : active > 0 ? TournamentSnapshot.State.RUNNING : TournamentSnapshot.State.PAUSED;
+        return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / 6,
+                outcomes.length / 6, firstMissing, standings);
     }
 }

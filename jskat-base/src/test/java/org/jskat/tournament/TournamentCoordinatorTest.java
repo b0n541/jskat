@@ -2,19 +2,28 @@ package org.jskat.tournament;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jskat.ai.rnd.AIPlayerRND;
+import org.jskat.control.JSkatEventBus;
+import org.jskat.data.GameContract;
 import org.jskat.util.Card;
+import org.jskat.util.GameType;
+import org.jskat.util.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +33,90 @@ class TournamentCoordinatorTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final EntrantCatalog catalog = new EntrantCatalog(List.of(passing("A"), passing("B"), passing("C")));
     private final List<EntrantIdentity> ids = catalog.entries().stream().map(Entrant::identity).toList();
+
+    @Test
+    void closingFirstGapRatesEverySavedComparisonExactlyAsInSequentialPlay() throws IOException {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holdFirst = new AtomicBoolean(true);
+        var a = new Entrant(ids.getFirst(), "A", () -> new AIPlayerRND() {
+            @Override public int bidMore(int bid) {
+                if (knowledge.getPlayerPosition() == Player.MIDDLEHAND && holdFirst.compareAndSet(true, false)) {
+                    started.countDown();
+                    await(release);
+                }
+                return knowledge.getPlayerPosition() == Player.FOREHAND ? 18 : 0;
+            }
+            @Override public boolean holdBid(int bid) { return false; }
+            @Override public boolean pickUpSkat() { return false; }
+            @Override public GameContract announceGame() { return new GameContract(GameType.NULL, true); }
+            @Override public Card playCard() { return Card.CA; }
+        });
+        var controlled = new EntrantCatalog(List.of(a, passing("B"), passing("C")));
+        var coordinator = new TournamentCoordinator(controlled, () -> fixedDeal(0));
+        var updates = new ArrayList<TournamentSnapshot>();
+        var parallel = folder.resolve("parallel");
+        var completed = coordinator.start(parallel, ids, 1, 2, snapshot -> {
+            if (snapshot.savedGames() == 0) await(started);
+            updates.add(snapshot);
+            if (snapshot.savedGames() == 17) release.countDown();
+        });
+        var gap = updates.get(updates.size() - 2);
+        assertEquals(TournamentSnapshot.State.RUNNING, gap.state());
+        assertEquals(1, gap.activeGames());
+        assertEquals(17, gap.savedGames());
+        assertEquals(new GameId(1, 0, 1, 1), gap.firstMissing());
+        assertEquals(0, gap.ratedComparisons());
+        assertTrue(gap.standings().stream().allMatch(row -> row.rating() == 1500));
+        assertEquals(completed, updates.getLast());
+        assertEquals(0, completed.activeGames());
+        assertNull(completed.firstMissing());
+        assertEquals(3, completed.ratedComparisons());
+        assertEquals(2, completed.standings().getFirst().losses());
+        assertEquals(coordinator.open(parallel), completed);
+        assertEquals(coordinator.start(folder.resolve("sequential"), ids, 1, 1), completed);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+        } catch (InterruptedException interrupted) {
+            throw new AssertionError(interrupted);
+        }
+    }
+
+    @Test
+    void twoWorkersOverlapInsideBiddingAndCloseEachSeatBeforeReuse() throws IOException {
+        var tables = Map.copyOf(JSkatEventBus.TABLE_EVENT_BUSSES);
+        var created = new AtomicInteger();
+        var closed = new AtomicInteger();
+        var barrier = new CyclicBarrier(2, () -> {
+            assertEquals(6, created.get() - closed.get());
+            assertEquals(tables, JSkatEventBus.TABLE_EVENT_BUSSES);
+        });
+        class TrackedPlayer extends AIPlayerRND implements AutoCloseable {
+            final int index = created.getAndIncrement();
+            @Override public int bidMore(int bid) {
+                if (index < 6 && knowledge.getPlayerPosition() == Player.MIDDLEHAND) {
+                    try {
+                        barrier.await(5, TimeUnit.SECONDS);
+                    } catch (Exception failure) {
+                        throw new AssertionError(failure);
+                    }
+                }
+                return 0;
+            }
+            @Override public boolean holdBid(int bid) { return false; }
+            @Override public void close() { closed.incrementAndGet(); }
+        }
+        var entries = ids.stream().map(id -> new Entrant(id, id.toString(), TrackedPlayer::new)).toList();
+        var coordinator = new TournamentCoordinator(new EntrantCatalog(entries));
+        var result = coordinator.start(folder, ids, 1, 2);
+        assertEquals(18, result.savedGames());
+        assertEquals(54, created.get());
+        assertEquals(54, closed.get());
+        assertEquals(tables, JSkatEventBus.TABLE_EVENT_BUSSES);
+    }
 
     @Test
     void savesEverySeatingInScheduleOrderAndReopensWithoutPlaying() throws IOException {
