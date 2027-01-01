@@ -26,7 +26,7 @@ public final class TournamentGame {
             var declarer = game.getDeclarer();
             var outcome = new GameOutcome(declarer == null ? null : declarer.getOrder(), result.getGameValue());
             return new GameAttempt(id, outcome, null);
-        } catch (Exception failure) {
+        } catch (Exception | LinkageError failure) {
             return new GameAttempt(id, null, failure);
         }
     }

@@ -142,6 +142,17 @@ class TournamentGameTest extends org.jskat.AbstractJSkatTest {
         assertTrue(taken.isEmpty());
     }
 
+    @Test
+    void nativeModelLoadingFailureIsTaggedAndReleasesEarlierSeats() {
+        var nativeFailure = new UnsatisfiedLinkError("ONNX unavailable");
+        var first = new TrackedPlayer();
+        var attempt = TournamentGame.play(id, deal, List.of(() -> first,
+                () -> { throw nativeFailure; }, PassingPlayer::new));
+        assertEquals(id, attempt.id());
+        assertSame(nativeFailure, attempt.failure());
+        assertEquals(1, first.closes);
+    }
+
     private static class PassingPlayer extends AIPlayerRND {
         @Override public int bidMore(int nextBid) { return 0; }
         @Override public boolean holdBid(int bid) { return false; }
