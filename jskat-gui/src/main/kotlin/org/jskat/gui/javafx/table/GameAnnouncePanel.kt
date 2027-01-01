@@ -46,7 +46,8 @@ class GameAnnouncePanel(
 
     val announceActionControl = BigActionButton.create(
         actions[JSkatAction.ANNOUNCE_GAME]?.getValue(AbstractJSkatAction.NAME) as? String ?: "",
-        JSkatGraphicRepository.Icon.PLAY
+        JSkatGraphicRepository.Icon.PLAY,
+        discardPanel?.canSubmit
     ) { announceGame() }
 
     private var userPickedUpSkat = false

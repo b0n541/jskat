@@ -12,30 +12,27 @@ import org.jskat.control.gui.action.JSkatActionEvent
 import org.jskat.data.GameContract
 import org.jskat.gui.action.AbstractJSkatAction
 import org.jskat.gui.img.JSkatGraphicRepository
-import org.jskat.util.Card
-import org.jskat.util.CardList
 import org.jskat.util.GameType
 import org.jskat.util.JSkatResourceBundle
 import org.slf4j.LoggerFactory
 
 class SchieberamschContextPanel(
     tableName: String,
-    actions: Map<JSkatAction, AbstractJSkatAction>,
-    private val userPanel: JSkatUserPanel,
-    maxCards: Int
+    actions: Map<JSkatAction, AbstractJSkatAction>
 ) : GridPane() {
 
     private val strings = JSkatResourceBundle.INSTANCE
     private val log = LoggerFactory.getLogger(SchieberamschContextPanel::class.java)
 
-    private val discardPanel = DiscardPanel(tableName, actions, maxCards)
+    internal val discardPanel = DiscardPanel(tableName, actions)
     private val centerPanel = StackPane()
     private val grandHandPanel: GridPane
     private lateinit var grandHandButton: Button
     private lateinit var schieberamschButton: Button
     private val schiebenButton = BigActionButton.create(
         actions[JSkatAction.SCHIEBEN]?.getValue(AbstractJSkatAction.NAME) as? String ?: JSkatAction.SCHIEBEN.name,
-        actions[JSkatAction.SCHIEBEN]?.icon ?: JSkatGraphicRepository.Icon.PLAY
+        actions[JSkatAction.SCHIEBEN]?.icon ?: JSkatGraphicRepository.Icon.PLAY,
+        discardPanel.canSubmit
     ) {
         actions[JSkatAction.SCHIEBEN]?.actionPerformed(
             JSkatActionEvent(JSkatAction.SCHIEBEN, discardPanel.discardedCards)
@@ -121,21 +118,7 @@ class SchieberamschContextPanel(
         }
     }
 
-    fun removeCard(card: Card) {
-        discardPanel.removeCard(card)
-    }
-
-    fun isHandFull(): Boolean {
-        return discardPanel.isHandFull()
-    }
-
-    fun addCard(card: Card) {
-        discardPanel.addCard(card)
-    }
-
-    fun setSkat(skat: CardList) {
-        discardPanel.setSkat(skat)
-    }
+    fun showDiscardPanel() = showPanel(DISCARD)
 
     companion object {
         private const val GRAND_HAND = "GRAND_HAND"

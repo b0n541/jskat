@@ -48,6 +48,8 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
     protected lateinit var biddingPanel: BiddingContextPanel
     protected lateinit var declaringPanel: DeclaringContextPanel
     protected lateinit var schieberamschPanel: SchieberamschContextPanel
+    private val discardPanel: DiscardPanel
+        get() = if (ramsch) schieberamschPanel.discardPanel else declaringPanel.discardPanel
 
     protected var ramsch: Boolean = false
     protected var replay: Boolean = false
@@ -109,13 +111,13 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
         addContextPanel(ContextPanelType.DECLARING, declaringPanel)
         contextCompositionHost.registerLowerLeftContent(
             LowerLeftContent.REPLAY_SKAT,
-            declaringPanel.replaySkatPanel,
+            declaringPanel.discardPanel,
             declaringPanel::setReplaySkatPresentation
         )
         registerSharedAction(ContextPanelType.DECLARING, JSkatAction.ANNOUNCE_GAME, declaringPanel.announceActionControl)
         registerSharedAction(ContextPanelType.DECLARING, JSkatAction.PICK_UP_SKAT, declaringPanel.pickUpActionControl)
 
-        schieberamschPanel = SchieberamschContextPanel(tableName, actions, userPanel, 4)
+        schieberamschPanel = SchieberamschContextPanel(tableName, actions)
         addContextPanel(ContextPanelType.SCHIEBERAMSCH, schieberamschPanel)
         registerSharedAction(ContextPanelType.SCHIEBERAMSCH, JSkatAction.PLAY_GRAND_HAND, schieberamschPanel.grandHandActionControl)
         registerSharedAction(ContextPanelType.SCHIEBERAMSCH, JSkatAction.PLAY_SCHIEBERAMSCH, schieberamschPanel.schieberamschActionControl)
@@ -412,6 +414,9 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
 
                 SkatGameData.GameState.RAMSCH_GRAND_HAND_ANNOUNCING, SkatGameData.GameState.SCHIEBERAMSCH -> {
                     ramsch = true
+                    if (event.gameState == SkatGameData.GameState.SCHIEBERAMSCH) {
+                        schieberamschPanel.showDiscardPanel()
+                    }
                 }
 
                 SkatGameData.GameState.PICKING_UP_SKAT, SkatGameData.GameState.DISCARDING, SkatGameData.GameState.DECLARING -> {
@@ -493,52 +498,60 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
         }
     }
 
+    private fun isUserDiscarding(): Boolean = !replay && !userPanel.isAIPlayer && when (contextGameState) {
+        SkatGameData.GameState.DISCARDING -> userPanel.position == declarer
+        SkatGameData.GameState.SCHIEBERAMSCH -> userPanel.isActivePlayer
+        else -> false
+    }
+
     @Subscribe
     fun setSkatOn(event: SkatCardsPickedUpEvent) {
-        Platform.runLater { setSkat(event.cards) }
+        Platform.runLater {
+            if (isUserDiscarding() && !discardPanel.userPickedUpSkat) {
+                userPanel.addCards(event.cards)
+                discardPanel.startDiscard()
+            }
+        }
     }
 
     @Subscribe
     fun setSkatOn(event: SkatCardsChangedEvent) {
-        Platform.runLater { setSkat(event.cards) }
+        Platform.runLater {
+            if (!ramsch || userPanel.isActivePlayer) setSkat(event.cards)
+        }
     }
 
     open fun setSkat(skat: CardList) {
-        if (ramsch) schieberamschPanel.setSkat(skat) else declaringPanel.setSkat(skat)
+        discardPanel.setSkat(skat)
     }
 
     @Subscribe
-    fun takeCardFromSkatOn(event: SkatCardTakenEvent) =
-        Platform.runLater { takeCardFromSkat(userPanel, event.card) }
+    fun takeCardFromSkatOn(event: SkatCardTakenEvent) = Platform.runLater {
+        if (isUserDiscarding() && discardPanel.userPickedUpSkat) takeCardFromSkat(userPanel, event.card)
+    }
 
     fun takeCardFromSkat(player: Player, card: Card) {
         getHandPanel(player).let { takeCardFromSkat(it, card) }
     }
 
     private fun takeCardFromSkat(panel: AbstractHandPanel, card: Card) {
-        if (!panel.isHandFull()) {
-            declaringPanel.removeCard(card)
-            schieberamschPanel.removeCard(card)
+        if (!panel.isHandFull() && discardPanel.removeCard(card)) {
             panel.addCard(card)
-        } else {
-            log.warn("Player panel is full, cannot take card from skat.")
         }
     }
 
     @Subscribe
-    fun putCardIntoSkatOn(event: SkatCardPutEvent) = Platform.runLater { putCardIntoSkat(userPanel, event.card) }
+    fun putCardIntoSkatOn(event: SkatCardPutEvent) = Platform.runLater {
+        if (isUserDiscarding() && discardPanel.userPickedUpSkat) putCardIntoSkat(userPanel, event.card)
+    }
 
     fun putCardIntoSkat(player: Player, card: Card) {
         getHandPanel(player).let { putCardIntoSkat(it, card) }
     }
 
     private fun putCardIntoSkat(panel: AbstractHandPanel, card: Card) {
-        if (!declaringPanel.isHandFull() && !schieberamschPanel.isHandFull()) {
+        if (card in panel.cardPanel.cards && discardPanel.addCard(card)) {
             panel.removeCard(card)
-            declaringPanel.addCard(card)
-            schieberamschPanel.addCard(card)
-        } else {
-            log.warn("Discard panel is full, cannot put card into skat.")
         }
     }
 
@@ -557,8 +570,8 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
     @Subscribe
     fun setDeclarerOn(event: DeclarerChangedEvent) {
         log.info("New declarer: {}", event.declarer)
-        declarer = event.declarer
         Platform.runLater {
+            declarer = event.declarer
             Player.entries.forEach { player ->
                 getHandPanel(player).declarer = (player == event.declarer)
             }
@@ -643,6 +656,7 @@ open class SkatTablePanel(val tableName: String, protected val actions: Map<JSka
 
     fun setDiscardedSkat(player: Player, skatBefore: CardList, discardedSkat: CardList) {
         runOnFxThread {
+            setSkat(skatBefore)
             for (card in skatBefore) {
                 takeCardFromSkat(player, card)
             }
