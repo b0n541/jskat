@@ -29,6 +29,7 @@ import org.jskat.gui.action.AbstractJSkatAction
 import org.jskat.gui.img.JSkatGraphicRepository
 import org.jskat.gui.img.JSkatGraphicRepository.IconSize
 import org.jskat.gui.javafx.JSkatMenuFactory
+import org.jskat.gui.javafx.tournament.TournamentTab
 import org.jskat.gui.javafx.iss.IssLobbyPanel
 import org.jskat.gui.javafx.iss.IssLoginPanel
 import org.jskat.gui.javafx.iss.IssTablePanel
@@ -66,6 +67,7 @@ class JSkatMainWindowFX(
         JSkatEventBus.INSTANCE.register(this)
 
         val menuBar = JSkatMenuFactory.build()
+        menuBar.menus.first().items.add(0, TournamentTab.menuItem(tabs))
 
         toolbar.items.addAll(
             createToolbarButton(actions[JSkatAction.CREATE_LOCAL_TABLE]!!),
