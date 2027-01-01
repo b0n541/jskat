@@ -30,12 +30,12 @@ record TournamentRecord(int formatVersion, String presetId, int presetVersion, L
     }
 
     static TournamentRecord create(Path folder, List<EntrantIdentity> ids, int count, int workers,
-                                   Supplier<Deal> generator) throws IOException {
+                                   Supplier<Deal> generator, TournamentPreset preset) throws IOException {
         var deals = new PackedDeals();
         for (int i = 1; i <= count; i++) {
             deals.add(new NumberedDeal(i, generator.get()));
         }
-        var record = new TournamentRecord(FORMAT, TournamentGame.PRESET_ID, TournamentGame.PRESET_VERSION,
+        var record = new TournamentRecord(FORMAT, preset.id(), preset.version(),
                 ids, count, workers, deals);
         try (var output = Files.newOutputStream(folder.resolve("tournament.json"), CREATE_NEW)) {
             JSON.writeValue(output, record);

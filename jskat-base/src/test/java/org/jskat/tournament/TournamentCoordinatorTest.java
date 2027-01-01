@@ -35,6 +35,149 @@ class TournamentCoordinatorTest {
     private final List<EntrantIdentity> ids = catalog.entries().stream().map(Entrant::identity).toList();
 
     @Test
+    void secondRunCannotInterfereWithPauseOnSameCoordinator() throws IOException {
+        var coordinator = new TournamentCoordinator(catalog);
+        var paused = coordinator.start(folder, ids, 1, 1, snapshot -> {
+            if (snapshot.savedGames() == 0) {
+                coordinator.pause();
+                assertThrows(IOException.class, () -> coordinator.resume(folder, 1));
+            }
+        });
+        assertEquals(1, paused.savedGames());
+        assertEquals(18, coordinator.resume(folder, 1).savedGames());
+    }
+
+    @Test
+    void gameFailureInitiatesPauseAndDrainsTheOtherActiveGame() throws IOException {
+        var release = new CountDownLatch(1);
+        var first = new AtomicBoolean(true);
+        var controlled = new Entrant(ids.get(1), "B", () -> {
+            if (first.compareAndSet(true, false)) throw new IllegalStateException("broken player");
+            await(release);
+            return passing("B").factory().get();
+        });
+        var coordinator = new TournamentCoordinator(new EntrantCatalog(List.of(passing("A"), controlled)));
+        var result = coordinator.start(folder, ids.subList(0, 2), 1, 2, snapshot -> {
+            if (snapshot.state() == TournamentSnapshot.State.PAUSING) {
+                assertTrue(snapshot.problems().getFirst().contains("broken player"));
+                assertEquals(1, snapshot.activeGames());
+                release.countDown();
+            }
+        });
+        assertEquals(1, result.savedGames());
+        assertEquals(1, result.problems().size());
+        assertEquals(TournamentSnapshot.State.PAUSED, result.state());
+    }
+
+    @Test
+    void pauseDuringSetupPreventsDispatchAndResumeUsesSavedPresetDespiteNewDefault() throws IOException {
+        var coordinator = new TournamentCoordinator(catalog);
+        coordinator.pause();
+        var paused = coordinator.start(folder, ids, 1, 3);
+        assertEquals(0, paused.savedGames());
+        assertEquals(TournamentSnapshot.State.PAUSED, paused.state());
+
+        var newer = new TournamentPreset("ispa", 2, (id, deal, entrants) -> fail("Must use saved preset"));
+        var upgraded = new TournamentCoordinator(catalog, () -> fixedDeal(1),
+                List.of(newer, TournamentPreset.STANDARD));
+        assertEquals(paused, upgraded.open(folder));
+        assertEquals(18, upgraded.resume(folder, 1).savedGames());
+    }
+
+    @Test
+    void openKeepsStandingsReadableAndResumeListsAllIncompatibilities() throws IOException {
+        var coordinator = new TournamentCoordinator(catalog);
+        coordinator.start(folder, ids, 1, 1, snapshot -> {
+            if (snapshot.savedGames() == 5) coordinator.pause();
+        });
+        var metadata = folder.resolve("tournament.json");
+        var json = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(metadata.toFile());
+        json.put("presetId", "old").put("presetVersion", 42);
+        JSON.writeValue(metadata.toFile(), json);
+        var changed = new TournamentCoordinator(new EntrantCatalog(List.of(passing("A"))));
+        var opened = changed.open(folder);
+        assertEquals(6, opened.savedGames());
+        assertEquals(1, opened.ratedComparisons());
+        assertEquals(3, opened.standings().size());
+        var message = String.join("\n", opened.problems());
+        for (var problem : List.of("old", "42", "B", "C", "Restore", "new tournament")) {
+            assertTrue(message.contains(problem), message);
+        }
+        var failure = assertThrows(IllegalArgumentException.class, () -> changed.resume(folder, 1));
+        assertEquals(message, failure.getMessage());
+        assertEquals(opened, changed.open(folder));
+    }
+
+    @Test
+    void pauseDrainsActiveGamesAndResumeClosesTheGapInScheduleOrder() throws IOException {
+        var hold = new AtomicBoolean(true);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var retry = new CountDownLatch(1);
+        var b = new Entrant(ids.get(1), "B", () -> new AIPlayerRND() {
+            @Override public int bidMore(int bid) {
+                if (knowledge.getPlayerPosition() == Player.MIDDLEHAND && hold.compareAndSet(true, false)) {
+                    started.countDown();
+                    await(release);
+                    throw new IllegalStateException("failed bid");
+                }
+                return knowledge.getPlayerPosition() == Player.FOREHAND ? 18 : 0;
+            }
+            @Override public boolean holdBid(int bid) { return false; }
+            @Override public boolean pickUpSkat() { return false; }
+            @Override public GameContract announceGame() { return new GameContract(GameType.NULL, true); }
+            @Override public Card playCard() { return Card.CA; }
+        });
+        var original = new EntrantCatalog(List.of(passing("A"), b, passing("C")));
+        var coordinator = new TournamentCoordinator(original, () -> fixedDeal(0));
+        var updates = new ArrayList<TournamentSnapshot>();
+        var paused = coordinator.start(folder, ids, 1, 3, snapshot -> {
+            updates.add(snapshot);
+            if (snapshot.savedGames() == 0) await(started);
+            if (snapshot.savedGames() == 9 && snapshot.state() == TournamentSnapshot.State.RUNNING) {
+                assertEquals(3, snapshot.activeGames());
+                coordinator.pause();
+            }
+            if (snapshot.state() == TournamentSnapshot.State.PAUSING) release.countDown();
+        });
+        var missing = new GameId(1, 0, 1, 2);
+        assertEquals(TournamentSnapshot.State.PAUSED, paused.state());
+        assertEquals(11, paused.savedGames());
+        assertEquals(missing, paused.firstMissing());
+        assertTrue(paused.problems().getFirst().contains(missing.toString()));
+        assertTrue(paused.problems().getFirst().contains("failed bid"));
+        assertTrue(paused.standings().stream().allMatch(row -> row.rating() == 1500));
+        var lines = Files.readAllLines(folder.resolve("results.jsonl"));
+        assertEquals(5, lines.stream().filter(line -> line.contains("\"second\":1")).count());
+        assertEquals(6, lines.stream().filter(line -> line.contains("\"second\":2")).count());
+
+        var a = new Entrant(ids.getFirst(), "A", () -> {
+            await(retry);
+            return passing("A").factory().get();
+        });
+        var renamed = new Entrant(b.identity(), "Renamed", b.factory());
+        var reopened = new TournamentCoordinator(new EntrantCatalog(List.of(passing("C"), renamed, a)),
+                () -> fail("Must reuse the saved deal"));
+        assertEquals(11, reopened.open(folder).savedGames());
+        var completed = reopened.resume(folder, 2, snapshot -> {
+            updates.add(snapshot);
+            if (snapshot.savedGames() == 17) retry.countDown();
+        });
+        var gap = updates.get(updates.size() - 2);
+        assertEquals(17, gap.savedGames());
+        assertEquals(0, gap.ratedComparisons());
+        assertEquals(missing, gap.firstMissing());
+        assertEquals(completed, updates.getLast());
+        assertEquals(18, completed.savedGames());
+        assertEquals(3, completed.ratedComparisons());
+        assertEquals(TournamentSnapshot.State.COMPLETED, completed.state());
+        assertEquals(coordinator.start(folder.resolve("serial"), ids, 1, 1), completed);
+        assertEquals(1507.816, completed.standings().get(0).rating(), 0.0005);
+        assertEquals(1484.188, completed.standings().get(1).rating(), 0.0005);
+        assertEquals(1507.996, completed.standings().get(2).rating(), 0.0005);
+    }
+
+    @Test
     void closingFirstGapRatesEverySavedComparisonExactlyAsInSequentialPlay() throws IOException {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);

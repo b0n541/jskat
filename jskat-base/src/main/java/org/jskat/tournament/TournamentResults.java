@@ -6,10 +6,10 @@ import org.jskat.tournament.TournamentSnapshot.Standing;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 
 final class TournamentResults {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -33,28 +33,28 @@ final class TournamentResults {
         values = new int[outcomes.length];
     }
 
-    static TournamentResults read(TournamentRecord record, Path path) throws IOException {
+    static TournamentResults read(TournamentRecord record, FileChannel channel) throws IOException {
         var results = new TournamentResults(record);
         // A result is committed only by its terminating newline. Carry a split
         // line into the next buffer and leave an incomplete final line untouched.
-        try (var input = Files.newInputStream(path)) {
-            var bytes = new byte[64 * 1024];
-            int carried = 0;
-            int count;
-            while ((count = input.read(bytes, carried, bytes.length - carried)) != -1) {
-                if (count == 0) throw new IOException("Oversized result in " + path);
-                int start = 0;
-                for (int i = carried; i < carried + count; i++) {
-                    if (bytes[i] == '\n') {
-                        var game = JSON.readValue(bytes, start, i - start, SavedGame.class);
-                        results.accept(game.id(), game.outcome());
-                        start = i + 1;
-                    }
+        var input = Channels.newInputStream(channel);
+        var bytes = new byte[64 * 1024];
+        int carried = 0;
+        int count;
+        while ((count = input.read(bytes, carried, bytes.length - carried)) != -1) {
+            if (count == 0) throw new IOException("Oversized result");
+            int start = 0;
+            for (int i = carried; i < carried + count; i++) {
+                if (bytes[i] == '\n') {
+                    var game = JSON.readValue(bytes, start, i - start, SavedGame.class);
+                    results.accept(game.id(), game.outcome());
+                    start = i + 1;
                 }
-                carried += count - start;
-                System.arraycopy(bytes, start, bytes, 0, carried);
             }
+            carried += count - start;
+            System.arraycopy(bytes, start, bytes, 0, carried);
         }
+        channel.position(channel.position() - carried);
         return results;
     }
 
@@ -77,7 +77,7 @@ final class TournamentResults {
         accept(id, outcome);
     }
 
-    private void accept(GameId id, GameOutcome outcome) {
+    private int index(GameId id) {
         int n = record.entrants().size();
         if (id.deal() < 1 || id.deal() > record.dealCount() || id.first() < 0 || id.first() >= id.second()
                 || id.second() >= n || id.seating() < 1 || id.seating() > 6) {
@@ -86,7 +86,15 @@ final class TournamentResults {
         // Triangular rows of unordered pairs in saved entrant order.
         int preceding = id.first() * (2 * n - id.first() - 1) / 2;
         int pair = preceding + id.second() - id.first() - 1;
-        int position = ((id.deal() - 1) * pairs + pair) * 6 + id.seating() - 1;
+        return ((id.deal() - 1) * pairs + pair) * 6 + id.seating() - 1;
+    }
+
+    boolean saved(GameId id) {
+        return outcomes[index(id)] != 0;
+    }
+
+    private void accept(GameId id, GameOutcome outcome) {
+        int position = index(id);
         if (outcomes[position] != 0) {
             throw new IllegalArgumentException("Duplicate game " + id);
         }
@@ -96,10 +104,10 @@ final class TournamentResults {
     }
 
     TournamentSnapshot snapshot() {
-        return snapshot(0);
+        return snapshot(0, false, List.of());
     }
 
-    TournamentSnapshot snapshot(int active) {
+    TournamentSnapshot snapshot(int active, boolean pausing, List<String> problems) {
         // Both live updates and a reopen consume the saved prefix only once.
         while (cursor < outcomes.length && outcomes[cursor] != 0) {
             int code = outcomes[cursor];
@@ -118,8 +126,9 @@ final class TournamentResults {
             firstMissing = cursor == outcomes.length ? null : firstMissing.next(standings.size());
         }
         var state = saved == outcomes.length ? TournamentSnapshot.State.COMPLETED
+                : active > 0 && pausing ? TournamentSnapshot.State.PAUSING
                 : active > 0 ? TournamentSnapshot.State.RUNNING : TournamentSnapshot.State.PAUSED;
         return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / 6,
-                outcomes.length / 6, firstMissing, standings);
+                outcomes.length / 6, firstMissing, standings, problems);
     }
 }
