@@ -1,5 +1,6 @@
 package org.jskat.control;
 
+import com.google.common.eventbus.EventBus;
 import com.google.common.eventbus.Subscribe;
 import org.jskat.ai.AIPlayerDelayWrapper;
 import org.jskat.control.command.table.PutCardIntoSkatCommand;
@@ -8,6 +9,7 @@ import org.jskat.control.command.table.TakeCardFromSkatCommand;
 import org.jskat.control.event.skatgame.*;
 import org.jskat.control.event.table.*;
 import org.jskat.control.gui.JSkatView;
+import org.jskat.control.gui.NullView;
 import org.jskat.data.*;
 import org.jskat.data.SkatGameData.GameState;
 import org.jskat.data.SkatTableOptions.ContraCallingTime;
@@ -39,9 +41,16 @@ public class SkatGame {
     private JSkatView view;
     private SkatRule rules;
 
-    private final JSkatEventBus eventBus = JSkatEventBus.INSTANCE;
+    private final EventBus tableBus;
+    private final boolean tournament;
 
-    private final JSkatResourceBundle strings = JSkatResourceBundle.INSTANCE;
+    private void post(Object event) {
+        if (tournament) {
+            tableBus.post(event instanceof TableGameMoveEvent move ? move.gameEvent : event);
+        } else {
+            JSkatEventBus.INSTANCE.post(event);
+        }
+    }
 
     /**
      * Constructor
@@ -58,13 +67,27 @@ public class SkatGame {
                     final JSkatPlayer newMiddleHand,
                     final JSkatPlayer newRearHand) {
 
+        this(newTableName, variant, newForeHand, newMiddleHand, newRearHand,
+                JSkatEventBus.TABLE_EVENT_BUSSES.get(newTableName), false);
+    }
+
+    /** Plays standard ISPA on an isolated synchronous table, bypassing personal preferences. */
+    public static SkatGame tournament(String name, EventBus bus, JSkatPlayer forehand,
+                                      JSkatPlayer middlehand, JSkatPlayer rearhand) {
+        var game = new SkatGame(name, GameVariant.STANDARD, forehand, middlehand, rearhand, bus, true);
+        game.setView(new NullView());
+        return game;
+    }
+
+    private SkatGame(String newTableName, GameVariant variant, JSkatPlayer newForeHand,
+                     JSkatPlayer newMiddleHand, JSkatPlayer newRearHand, EventBus tableBus, boolean tournament) {
+        this.tableBus = tableBus;
+        this.tournament = tournament;
         tableName = newTableName;
         data = new SkatGameData();
         data.setPlayerName(Player.FOREHAND, newForeHand.getPlayerName());
         data.setPlayerName(Player.MIDDLEHAND, newMiddleHand.getPlayerName());
         data.setPlayerName(Player.REARHAND, newRearHand.getPlayerName());
-        JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName).register(data);
-        JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName).register(this);
 
         this.variant = variant;
 
@@ -79,6 +102,8 @@ public class SkatGame {
         }
 
         setGameState(GameState.GAME_START);
+        tableBus.register(data);
+        tableBus.register(this);
     }
 
     /**
@@ -87,6 +112,15 @@ public class SkatGame {
      * @return Result of the skat game
      */
     public SkatGameResult run() {
+        try {
+            return play();
+        } finally {
+            tableBus.unregister(data);
+            tableBus.unregister(this);
+        }
+    }
+
+    private SkatGameResult play() {
         // FIXME jan 11.07.2013: this method is too long, break it down to smaller
         // methods or implement it in another way
         do {
@@ -111,10 +145,8 @@ public class SkatGame {
                         bidding();
 
                         if (data.getDeclarer() == null) {
-                            // FIXME (jansch 02.01.2012) use cloned rule options here (see MantisBT: 0000037)
-                            final JSkatOptions options = JSkatOptions.instance();
-
-                            if (options.isPlayRamsch() && options.isRamschEventNoBid()) {
+                            if (!tournament && JSkatOptions.instance().isPlayRamsch()
+                                    && JSkatOptions.instance().isRamschEventNoBid()) {
                                 log.info("Playing ramsch due to no bid");
                                 setGameState(GameState.RAMSCH_GRAND_HAND_ANNOUNCING);
                             } else {
@@ -204,9 +236,6 @@ public class SkatGame {
 
         } while (data.getGameState() != GameState.GAME_OVER);
 
-        JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName).unregister(data);
-        JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName).unregister(this);
-
         log.debug(data.getGameState().name());
         log.debug("Game moves:");
         for (final SkatGameEvent event : data.getGameMoves()) {
@@ -218,11 +247,11 @@ public class SkatGame {
 
     private void contraRe() {
         if (getActivePlayerInstance().callContra()) {
-            eventBus.post(new TableGameMoveEvent(tableName, new ContraEvent(activePlayer)));
+            post(new TableGameMoveEvent(tableName, new ContraEvent(activePlayer)));
             final Player activePlayerBeforeContraRe = activePlayer;
             setActivePlayer(data.getDeclarer());
             if (getActivePlayerInstance().callRe()) {
-                eventBus.post(new TableGameMoveEvent(tableName, new ReEvent(activePlayer)));
+                post(new TableGameMoveEvent(tableName, new ReEvent(activePlayer)));
             }
             setActivePlayer(activePlayerBeforeContraRe);
         }
@@ -260,7 +289,7 @@ public class SkatGame {
 
     private void setActivePlayer(final Player newPlayer) {
         activePlayer = newPlayer;
-        eventBus.post(new ActivePlayerChangedEvent(tableName, activePlayer));
+        post(new ActivePlayerChangedEvent(tableName, activePlayer));
     }
 
     private boolean playGrandHand() {
@@ -305,7 +334,7 @@ public class SkatGame {
         // deal three cards
         dealCards(3, dealtCards);
 
-        eventBus.post(new TableGameMoveEvent(tableName, new CardDealEvent(dealtCards, skat)));
+        post(new TableGameMoveEvent(tableName, new CardDealEvent(dealtCards, skat)));
 
         doSleep(maxSleep);
 
@@ -370,10 +399,10 @@ public class SkatGame {
             final int foreHandBidValue = getPlayerInstance(Player.FOREHAND).bidMore(18);
             if (foreHandBidValue > 0) {
                 log.debug("Fore hand holds 18");
-                eventBus.post(new TableGameMoveEvent(tableName, new BidEvent(secondWinner, foreHandBidValue)));
+                post(new TableGameMoveEvent(tableName, new BidEvent(secondWinner, foreHandBidValue)));
             } else {
                 log.debug("Fore hand passes too");
-                eventBus.post(new TableGameMoveEvent(tableName, new PassBidEvent(Player.FOREHAND, data.getNextBidValue())));
+                post(new TableGameMoveEvent(tableName, new PassBidEvent(Player.FOREHAND, data.getNextBidValue())));
                 secondWinner = null;
             }
         }
@@ -427,7 +456,7 @@ public class SkatGame {
 
                 data.addPlayerBid(announcer, announcerBidValue);
                 informPlayersAboutBid(announcer, announcerBidValue);
-                eventBus.post(new TableGameMoveEvent(tableName, new BidEvent(announcer, announcerBidValue)));
+                post(new TableGameMoveEvent(tableName, new BidEvent(announcer, announcerBidValue)));
 
                 setActivePlayer(hearer);
                 if (getPlayerInstance(hearer).holdBid(currBidValue)) {
@@ -437,7 +466,7 @@ public class SkatGame {
                     // hearing hand holds bid
                     data.addPlayerBid(hearer, announcerBidValue);
                     informPlayersAboutBid(hearer, announcerBidValue);
-                    eventBus.post(new TableGameMoveEvent(tableName, new HoldBidEvent(hearer, announcerBidValue)));
+                    post(new TableGameMoveEvent(tableName, new HoldBidEvent(hearer, announcerBidValue)));
 
                 } else {
 
@@ -446,7 +475,7 @@ public class SkatGame {
                     // hearing hand passed
                     hearerPassed = true;
                     data.setPlayerPass(hearer, true);
-                    eventBus.post(new TableGameMoveEvent(tableName, new PassBidEvent(hearer, data.getNextBidValue())));
+                    post(new TableGameMoveEvent(tableName, new PassBidEvent(hearer, data.getNextBidValue())));
                 }
             } else {
 
@@ -455,7 +484,7 @@ public class SkatGame {
                 // announcing hand passes
                 announcerPassed = true;
                 data.setPlayerPass(announcer, true);
-                eventBus.post(new TableGameMoveEvent(tableName, new PassBidEvent(announcer, data.getNextBidValue())));
+                post(new TableGameMoveEvent(tableName, new PassBidEvent(announcer, data.getNextBidValue())));
             }
         }
 
@@ -483,13 +512,13 @@ public class SkatGame {
         log.info("Skat before discarding: " + data.getSkat());
 
         final CardList skatBefore = data.getSkat().getImmutableCopy();
-        JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName).post(new SkatCardsPickedUpEvent(tableName, skatBefore));
+        tableBus.post(new SkatCardsPickedUpEvent(tableName, skatBefore));
 
         // create a clone of the skat before sending it to the player
         // otherwise the player could change the skat after discarding
         activePlayerInstance.takeSkat(skatBefore);
 
-        eventBus.post(new TableGameMoveEvent(tableName, new PickUpSkatEvent(activePlayer, skatBefore)));
+        post(new TableGameMoveEvent(tableName, new PickUpSkatEvent(activePlayer, skatBefore)));
 
         // ask player for the cards to be discarded
         // cloning is done to prevent the player
@@ -502,8 +531,8 @@ public class SkatGame {
         } else {
             log.info("Discarded cards: " + discardedSkat);
 
-            eventBus.post(new TableGameMoveEvent(tableName, new DiscardSkatEvent(activePlayer, discardedSkat)));
-            eventBus.post(new SkatCardsChangedEvent(tableName, discardedSkat));
+            post(new TableGameMoveEvent(tableName, new DiscardSkatEvent(activePlayer, discardedSkat)));
+            post(new SkatCardsChangedEvent(tableName, discardedSkat));
         }
     }
 
@@ -540,6 +569,9 @@ public class SkatGame {
         log.debug("declaring game...");
 
         final var contract = getPlayerInstance(data.getDeclarer()).announceGame();
+        if (tournament && (contract == null || GameType.RAMSCH_PASSED_IN.contains(contract.gameType()))) {
+            throw new IllegalArgumentException("Invalid ISPA contract");
+        }
         if (contract != null) {
             // TODO check for valid game announcements
             if (contract.hand()) {
@@ -548,8 +580,8 @@ public class SkatGame {
                 setGameAnnouncement(new GameAnnouncement(contract, data.getSkat()));
             }
         } else {
-            view.showErrorMessage(strings.getString("invalidGameAnnouncementTitle"),
-                    strings.getString("invalidGameAnnouncementMessage", contract));
+            view.showErrorMessage(JSkatResourceBundle.INSTANCE.getString("invalidGameAnnouncementTitle"),
+                    JSkatResourceBundle.INSTANCE.getString("invalidGameAnnouncementMessage", contract));
         }
 
         doSleep(maxSleep);
@@ -632,7 +664,7 @@ public class SkatGame {
             log.debug("Trick cards: " + lastTrick.getCardList());
             logPlayerPoints();
 
-            if (getActivePlayerInstance().isAIPlayer()) {
+            if (!tournament && getActivePlayerInstance().isAIPlayer()) {
                 doSleep(JSkatOptions.instance().getWaitTimeAfterTrick() * 1000);
             }
 
@@ -663,6 +695,9 @@ public class SkatGame {
     }
 
     private Boolean isContraPlayEnabled(final ContraCallingTime gameTime, final int trickNo) {
+        if (tournament) {
+            return false;
+        }
         final JSkatOptions options = JSkatOptions.instance();
         if (!GameVariant.FORCED_RAMSCH.equals(variant) && options.isPlayContra(true)
                 && options.getContraCallingTime() == gameTime && isGameWithDeclarer()) {
@@ -786,6 +821,9 @@ public class SkatGame {
                 // ask player for the next card
                 playedCard = skatPlayer.playCard();
             } catch (final Exception exp) {
+                if (tournament) {
+                    throw exp;
+                }
                 log.error("Exception thrown by player " + skatPlayer + " playing " + currPlayer + ": " + exp);
                 if (!skatPlayer.isHumanPlayer()) {
                     aiPlayerPlayedSchwarz = true;
@@ -796,7 +834,7 @@ public class SkatGame {
 
             if (isCardSchwarzPlay(skatPlayer, currPlayer, firstTrickCard, playedCard)) {
                 if (skatPlayer.isHumanPlayer()) {
-                    eventBus.post(new CardNotAllowedToPlayEvent(playedCard));
+                    post(new CardNotAllowedToPlayEvent(playedCard));
                 } else {
                     view.showAIPlayedSchwarzMessageCardPlay(skatPlayer.getPlayerName(), playedCard);
                     aiPlayerPlayedSchwarz = true;
@@ -809,12 +847,10 @@ public class SkatGame {
         if (playedCard != null) {
             // TODO: code duplication with SkatGameReplayer.oneStepForward()
             if (data.getCurrentTrick() != null && data.getCurrentTrick().getFirstCard() == null) {
-                // TODO: post it into the main event bus
-                JSkatEventBus.TABLE_EVENT_BUSSES.get(tableName)
-                        .post(new TrickCompletedEvent(data.getLastCompletedTrick()));
+                tableBus.post(new TrickCompletedEvent(data.getLastCompletedTrick()));
             }
 
-            eventBus.post(new TableGameMoveEvent(tableName, new TrickCardPlayedEvent(currPlayer, playedCard)));
+            post(new TableGameMoveEvent(tableName, new TrickCardPlayedEvent(currPlayer, playedCard)));
 
             for (final JSkatPlayer playerInstance : player.values()) {
                 // inform all players
@@ -919,7 +955,7 @@ public class SkatGame {
 
     private void doSleep(final int milliseconds) {
 
-        if (milliseconds > 0) {
+        if (!tournament && milliseconds > 0) {
             try {
                 Thread.sleep(milliseconds);
             } catch (final InterruptedException e) {
@@ -985,7 +1021,7 @@ public class SkatGame {
 
         data.setAnnouncement(announcement);
         rules = SkatRuleFactory.getSkatRules(data.getGameType());
-        eventBus.post(new TableGameMoveEvent(tableName, new GameAnnouncementEvent(data.getDeclarer(), announcement)));
+        post(new TableGameMoveEvent(tableName, new GameAnnouncementEvent(data.getDeclarer(), announcement)));
 
         // inform all players
         for (final JSkatPlayer playerInstance : player.values()) {
@@ -1010,13 +1046,13 @@ public class SkatGame {
 
         if (view != null) {
 
-            eventBus.post(new SkatGameStateChangedEvent(tableName, newState));
+            post(new SkatGameStateChangedEvent(tableName, newState));
 
             if (newState == GameState.GAME_OVER) {
 
                 // FIXME: merge this event with the command
-                eventBus.post(new TableGameMoveEvent(tableName, new GameFinishEvent(data.getPlayerName(data.getDeclarer()), getGameSummary())));
-                eventBus.post(new ShowCardsCommand(tableName, data.getCardsAfterDiscard(), data.getSkat()));
+                post(new TableGameMoveEvent(tableName, new GameFinishEvent(data.getPlayerName(data.getDeclarer()), getGameSummary())));
+                post(new ShowCardsCommand(tableName, data.getCardsAfterDiscard(), data.getSkat()));
             }
         }
     }
@@ -1028,7 +1064,7 @@ public class SkatGame {
      */
     public void setDeclarer(final Player declarer) {
         data.setDeclarer(declarer);
-        eventBus.post(new DeclarerChangedEvent(tableName, declarer));
+        post(new DeclarerChangedEvent(tableName, declarer));
     }
 
     /**
@@ -1131,7 +1167,7 @@ public class SkatGame {
      */
     @Subscribe
     public void takeCardFromSkatOn(final TakeCardFromSkatCommand command) {
-        eventBus.post(new SkatCardTakenEvent(tableName, command.card));
+        post(new SkatCardTakenEvent(tableName, command.card));
     }
 
     /**
@@ -1140,6 +1176,6 @@ public class SkatGame {
      */
     @Subscribe
     public void putCardIntoSkatOn(final PutCardIntoSkatCommand command) {
-        eventBus.post(new SkatCardPutEvent(tableName, command.card));
+        post(new SkatCardPutEvent(tableName, command.card));
     }
 }
