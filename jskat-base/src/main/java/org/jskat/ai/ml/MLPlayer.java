@@ -70,13 +70,6 @@ public class MLPlayer extends AbstractMLPlayer {
             // Calculate game value using the matador hand (may include skat)
             int gameValue = calculateGameValue(contract, matadorHand);
 
-            // Check if this game meets the bid constraint
-            if (gameValue < bidConstraint) {
-                logger.trace("Skipping {} - value {} < bid constraint {}",
-                        contract.gameType(), gameValue, bidConstraint);
-                return null;
-            }
-
             // Extract game eval features using the playing hand
             float[] features = MLFeatureExtractor.extractGameEvalFeatures(
                     playingHand, position, contract.gameType(), isHandGame, bidConstraint, skatCards);

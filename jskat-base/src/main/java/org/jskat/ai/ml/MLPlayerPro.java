@@ -175,13 +175,6 @@ public class MLPlayerPro extends AbstractMLPlayer {
             // Calculate game value using the matador hand (may include skat)
             int gameValue = calculateGameValue(contract, matadorHand);
 
-            // Check if this game meets the bid constraint
-            if (gameValue < bidConstraint) {
-                logger.trace("Skipping {} - value {} < bid constraint {}",
-                        contract.gameType(), gameValue, bidConstraint);
-                return null;
-            }
-
             // Convert hand cards to sorted ML indices
             int[] handIndices = new int[10];
             int idx = 0;
