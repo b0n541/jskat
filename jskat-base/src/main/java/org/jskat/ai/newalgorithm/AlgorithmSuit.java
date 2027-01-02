@@ -72,9 +72,8 @@ public class AlgorithmSuit extends AbstractAlgorithmAI {
 		log.debug("discardSkat");
 
 		final CardList tDiscardCards = discardSkatCards(pBid, knowledge.getOwnCards());
-		// knowledge.removeOwnCards(tDiscardCards);
 
-		// handle wrong discarding
+		// Replace duplicate candidates produced by overlapping discard heuristics.
 		while (tDiscardCards.get(0).equals(tDiscardCards.get(1))) {
 			tDiscardCards.remove(1);
 			tDiscardCards.add(knowledge.getOwnCards().get(
@@ -723,17 +722,12 @@ public class AlgorithmSuit extends AbstractAlgorithmAI {
 			tDiscardCards = returnCardList;
 		}
 
-		if (tDiscardCards.size() == 0
-				&& tCards.getTrumpCount(pBid.getSuggestedTrumpSuit()) == 11) {
-			tDiscardCards.add(tCards.get(tCards.size() - 1));
-		}
-		if (tDiscardCards.size() == 1
-				&& tCards.getTrumpCount(pBid.getSuggestedTrumpSuit()) == 11) {
-			tDiscardCards.add(tCards.get(tCards.size() - 2));
-		}
-
-		if (tDiscardCards.size() != 2) {
-			log.debug("x");
+		// Fill any remaining slot from the end of the sorted hand, where non-trumps come last.
+		for (int i = tCards.size() - 1; tDiscardCards.size() < 2; i--) {
+			final Card card = tCards.get(i);
+			if (!tDiscardCards.contains(card)) {
+				tDiscardCards.add(card);
+			}
 		}
 
 		return tDiscardCards;
