@@ -368,6 +368,10 @@ class TournamentCoordinatorTest {
         assertEquals(new TournamentSnapshot.Standing(ids.get(0), 1008, 1, 0, 0), partial.standings().get(0));
         assertEquals(new TournamentSnapshot.Standing(ids.get(1), 992, 0, 0, 1), partial.standings().get(1));
         assertEquals(new TournamentSnapshot.Standing(ids.get(2), 1000, 0, 0, 0), partial.standings().get(2));
+        assertEquals(List.of(
+                new TournamentSnapshot.EloSample(0, List.of(1000.0, 1000.0, 1000.0)),
+                new TournamentSnapshot.EloSample(1, List.of(1008.0, 992.0, 1000.0))
+        ), partial.eloHistory());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package org.jskat.tournament;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import org.jskat.tournament.TournamentSnapshot.EloSample;
 import org.jskat.tournament.TournamentSnapshot.Standing;
 
 import java.io.IOException;
@@ -23,6 +24,9 @@ final class TournamentResults {
     private final int pairs;
     private int saved;
     private final ArrayList<Standing> standings = new ArrayList<>();
+    private final int eloSampleInterval;
+    private final ArrayList<EloSample> eloSamples = new ArrayList<>();
+    private List<EloSample> eloHistory = List.of();
     private final ArrayList<GameOutcome> comparison = new ArrayList<>(Comparison.SEATING_COUNT);
     private int cursor;
     private GameId firstMissing = GameId.FIRST;
@@ -34,6 +38,11 @@ final class TournamentResults {
         pairs = Math.toIntExact(TournamentWorkload.pairCount(record.entrants().size()));
         outcomes = new byte[record.dealCount() * pairs * Comparison.SEATING_COUNT];
         values = new int[outcomes.length];
+        int totalComparisons = outcomes.length / Comparison.SEATING_COUNT;
+        // Bound chart data for long schedules and tournaments with many entrants.
+        int sampleBudget = Math.clamp(4000 / standings.size(), 1, 400);
+        eloSampleInterval = Math.ceilDiv(totalComparisons, sampleBudget);
+        recordElo(0);
     }
 
     static TournamentResults read(TournamentRecord record, FileChannel channel, Path folder,
@@ -161,6 +170,10 @@ final class TournamentResults {
         return snapshot(0, false, List.of());
     }
 
+    private void recordElo(int completedComparisons) {
+        eloSamples.add(new EloSample(completedComparisons, standings.stream().map(Standing::rating).toList()));
+    }
+
     TournamentSnapshot snapshot(int active, boolean pausing, List<String> problems) {
         // Both live updates and a reopen consume the saved prefix only once.
         while (cursor < outcomes.length && outcomes[cursor] > 0) {
@@ -174,6 +187,10 @@ final class TournamentResults {
                 var result = Comparison.rate(first.rating(), second.rating(), comparison).orElseThrow();
                 standings.set(a, first.rated(result.firstRating(), result.firstPoints(), result.secondPoints()));
                 standings.set(b, second.rated(result.secondRating(), result.secondPoints(), result.firstPoints()));
+                int completedComparisons = (cursor + 1) / Comparison.SEATING_COUNT;
+                if (completedComparisons % eloSampleInterval == 0 || cursor + 1 == outcomes.length) {
+                    recordElo(completedComparisons);
+                }
                 comparison.clear();
             }
             cursor++;
@@ -182,7 +199,9 @@ final class TournamentResults {
         var state = saved == outcomes.length ? TournamentSnapshot.State.COMPLETED
                 : active > 0 && pausing ? TournamentSnapshot.State.PAUSING
                 : active > 0 ? TournamentSnapshot.State.RUNNING : TournamentSnapshot.State.PAUSED;
+        if (eloHistory.size() != eloSamples.size()) eloHistory = List.copyOf(eloSamples);
         return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / Comparison.SEATING_COUNT,
-                outcomes.length / Comparison.SEATING_COUNT, firstMissing, standings, problems, recordBytes + resultBytes);
+                outcomes.length / Comparison.SEATING_COUNT, firstMissing, standings, problems, recordBytes + resultBytes,
+                eloHistory);
     }
 }

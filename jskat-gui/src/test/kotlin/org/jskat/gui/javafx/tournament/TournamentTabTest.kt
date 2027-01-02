@@ -3,7 +3,10 @@ package org.jskat.gui.javafx.tournament
 import com.google.common.eventbus.EventBus
 import javafx.scene.control.*
 import javafx.event.Event
+import javafx.scene.Scene
+import javafx.stage.Modality
 import javafx.stage.Stage
+import javafx.stage.Window
 import javafx.stage.WindowEvent
 import org.jskat.JSkatExit
 import org.jskat.control.command.general.ExitCommand
@@ -112,6 +115,11 @@ class TournamentTabTest {
                 .containsExactly("AI Player", "Elo Ranking", "Wins", "Draws", "Losses")
             assertThat(standings.columns.map { it.getCellData(0) })
                 .containsExactly("A v2 (test)", "%.3f".format(1000.0), 0, 0, 0)
+            val chart = tab.control<EloChart>("eloChart")
+            assertThat(chart.xAxis.label).isEqualTo("Completed comparisons")
+            assertThat(chart.yAxis.label).isEqualTo("Elo rating")
+            assertThat(chart.data.map { it.name }).containsExactly("A v2 (test)", "B v2 (test)")
+            assertThat(chart.data.map { it.data.single().yValue.toDouble() }).containsExactly(1000.0, 1000.0)
             tab.control<TextField>("workers").text = "2"
             tab.control<Button>("resume").fire()
             tabs.selectionModel.selectLast()
@@ -127,6 +135,10 @@ class TournamentTabTest {
             assertThat(tab.control<Label>("standingsStatus").text).isEqualTo("Final Elo")
             assertThat(tab.control<TableView<TournamentSnapshot.Standing>>("standings").items)
                 .containsExactlyElementsOf(completed.standings().sortedByDescending { it.rating() })
+            tab.control<EloChart>("eloChart").data.forEachIndexed { index, series ->
+                assertThat(series.data.map { it.xValue.toInt() }).containsExactly(0, 1)
+                assertThat(series.data.last().yValue.toDouble()).isEqualTo(completed.standings()[index].rating())
+            }
             assertThat(tab.control<Button>("resume").isDisabled).isTrue()
             assertThat(tab.control<Button>("pause").isDisabled).isTrue()
         }
@@ -218,25 +230,31 @@ class TournamentTabTest {
 
     @Test
     fun `window close can be cancelled then waits for a durable pause`(@TempDir parent: Path) {
-        var accept = false
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val catalog = blockingCatalog(entered, release)
-        val tab = onFxThread { TournamentTab(confirmClose = { accept }) { catalog } }
+        val tab = onFxThread { TournamentTab { catalog } }
         val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
         val run = tab.startOneDeal(1)
         var exits = 0
         try {
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue()
             onFxThread {
-                val stage = Stage()
-                JSkatExit(stage, TabPane(tab)) { exits++ }
-                stage.fireEvent(WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST))
-                assertThat(tab.control<Button>("pause").isDisabled).isFalse()
-                accept = true
-                stage.fireEvent(WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST))
-                assertThat(exits).isZero()
-                assertThat(tab.control<Button>("pause").isDisabled).isTrue()
+                Platform.setImplicitExit(false)
+                val tabs = TabPane(tab)
+                val stage = Stage().apply { scene = Scene(tabs) }
+                JSkatExit(stage, tabs) { exits++ }
+                stage.show()
+                try {
+                    closeWithConfirmation(stage, ButtonType.CANCEL.text)
+                    assertThat(exits).isZero()
+                    assertThat(tab.control<Button>("pause").isDisabled).isFalse()
+                    closeWithConfirmation(stage, "Pause and close")
+                    assertThat(exits).isZero()
+                    assertThat(tab.control<Button>("pause").isDisabled).isTrue()
+                } finally {
+                    stage.hide()
+                }
             }
         } finally {
             release.countDown()
@@ -244,6 +262,27 @@ class TournamentTabTest {
         run.get(10, TimeUnit.SECONDS)
         onFxThread { assertThat(exits).isOne() }
         assertThat(TournamentCoordinator(catalog).open(folder).savedGames()).isOne()
+    }
+
+    private fun closeWithConfirmation(stage: Stage, buttonText: String) {
+        var interaction: Result<Unit>? = null
+        Platform.runLater {
+            interaction = runCatching {
+                val dialog = Window.getWindows().filterIsInstance<Stage>()
+                    .single { it.scene?.root is DialogPane }
+                try {
+                    assertThat(dialog.owner).isSameAs(stage)
+                    assertThat(dialog.modality).isEqualTo(Modality.APPLICATION_MODAL)
+                    val pane = dialog.scene.root as DialogPane
+                    val button = pane.buttonTypes.single { it.text == buttonText }
+                    (pane.lookupButton(button) as Button).fire()
+                } finally {
+                    dialog.hide()
+                }
+            }
+        }
+        stage.fireEvent(WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST))
+        checkNotNull(interaction) { "Expected a tournament close confirmation" }.getOrThrow()
     }
 
     @Test

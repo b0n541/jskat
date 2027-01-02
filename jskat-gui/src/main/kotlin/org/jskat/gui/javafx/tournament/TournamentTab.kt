@@ -14,6 +14,8 @@ import javafx.scene.control.*
 import javafx.scene.layout.HBox
 import javafx.scene.layout.VBox
 import javafx.stage.DirectoryChooser
+import javafx.stage.Modality
+import javafx.stage.Window
 import org.jskat.tournament.*
 import org.jskat.tournament.TournamentSnapshot.Standing
 import org.jskat.tournament.TournamentWorkload.formatBytes
@@ -26,10 +28,14 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
 class TournamentTab(
-    private val confirmClose: () -> Boolean = {
+    private val confirmClose: (Window?) -> Boolean = { owner ->
         val accept = ButtonType("Pause and close")
         Alert(Alert.AlertType.CONFIRMATION, "Finish active games and save results before closing?", accept, ButtonType.CANCEL)
-            .apply { headerText = "AI Tournament is running" }
+            .apply {
+                initOwner(owner)
+                initModality(Modality.APPLICATION_MODAL)
+                headerText = "AI Tournament is running"
+            }
             .showAndWait().orElse(ButtonType.CANCEL) == accept
     },
     private val coordinatorFactory: (EntrantCatalog) -> TournamentCoordinator = ::TournamentCoordinator,
@@ -66,6 +72,7 @@ class TournamentTab(
     private val resume = Button("Resume").apply { id = "resume"; isDisable = true }
     private val progress = Label().apply { id = "progress"; isWrapText = true }
     private val standingsStatus = Label().apply { id = "standingsStatus" }
+    private val eloChart = EloChart { it.description() }
     private val standings = TableView<Standing>().apply {
         id = "standings"
         prefHeight = 220.0
@@ -211,7 +218,7 @@ class TournamentTab(
             val controls = HBox(10.0, Label("Workers"), workers, resume).apply {
                 alignment = Pos.CENTER_LEFT
             }
-            body.children.setAll(controls, progress, VBox(4.0, standingsStatus, standings))
+            body.children.setAll(controls, progress, VBox(4.0, standingsStatus, standings), eloChart)
         }
         validateResume()
     }
@@ -260,7 +267,7 @@ class TournamentTab(
 
     fun requestClose(close: () -> Unit) {
         val run = running ?: return close()
-        if (closing || !confirmClose()) return
+        if (closing || !confirmClose(tabPane?.scene?.window)) return
         closing = true
         requestPause()
         run.whenComplete { snapshot, failure ->
@@ -313,6 +320,7 @@ class TournamentTab(
         renderProgress(snapshot, timing)
         standingsStatus.text = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final Elo" else "Provisional Elo"
         standings.items.setAll(snapshot.standings().sortedByDescending { it.rating() })
+        eloChart.render(snapshot)
         if (closing && snapshot.problems().isNotEmpty()) revealFailure()
         problems.text = snapshot.problems().joinToString("\n")
     }
