@@ -42,7 +42,7 @@ class TournamentCoordinatorTest {
         var lines = Files.readAllLines(results);
         var partial = new ArrayList<>(lines.subList(0, 5));
         partial.add(lines.get(6)); // Deal 2, seating 1 was saved before deal 1 finished.
-        Files.write(results, partial);
+        Files.writeString(results, String.join("\n", partial) + "\n");
 
         var oldest = new GameId(1, 0, 1, 6);
         var next = new GameId(2, 0, 1, 2);

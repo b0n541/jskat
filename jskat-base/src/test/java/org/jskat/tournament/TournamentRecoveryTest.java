@@ -163,8 +163,8 @@ class TournamentRecoveryTest {
         try (var file = FileChannel.open(path, java.nio.file.StandardOpenOption.WRITE);
              var lock = file.lock()) {
             assertThrows(IOException.class, () -> coordinator.resume(folder, 1));
-            assertEquals(interrupted, Files.readString(path));
         }
+        assertEquals(interrupted, Files.readString(path));
         assertEquals(6, coordinator.resume(folder, 1).savedGames());
         assertEquals(6, Files.readAllLines(path).size());
     }
