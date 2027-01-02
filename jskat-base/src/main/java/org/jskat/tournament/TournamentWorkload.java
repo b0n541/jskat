@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.text.NumberFormat;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.OptionalLong;
@@ -76,10 +77,24 @@ public final class TournamentWorkload {
         return games;
     }
 
+    public static String formatBytes(long bytes) {
+        String[] units = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
+        double value = bytes;
+        int unit = 0;
+        while (value >= 1000 && unit < units.length - 1) {
+            value /= 1000;
+            unit++;
+        }
+        var format = NumberFormat.getNumberInstance();
+        format.setMaximumFractionDigits(1);
+        return format.format(value) + " " + units[unit];
+    }
+
     public static void checkSpace(Path folder, long requiredBytes, OptionalLong availableBytes) throws IOException {
         if (availableBytes.isPresent() && availableBytes.getAsLong() < requiredBytes) {
-            throw new IOException("Insufficient space for " + folder + ". Free up space and retry. Required "
-                    + requiredBytes + " bytes, available " + availableBytes.getAsLong() + " bytes.");
+            throw new IOException("Insufficient space for " + folder + ". Free up at least "
+                    + formatBytes(requiredBytes - availableBytes.getAsLong()) + " and retry. Required "
+                    + formatBytes(requiredBytes) + ", available " + formatBytes(availableBytes.getAsLong()) + ".");
         }
     }
 

@@ -29,6 +29,7 @@ record TournamentRecord(int formatVersion, String presetId, int presetVersion, L
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
             .build();
     private static final int FORMAT = 1;
+    private static final String FILE_NAME = "tournament.json";
 
     TournamentRecord {
         entrants = List.copyOf(entrants);
@@ -46,16 +47,20 @@ record TournamentRecord(int formatVersion, String presetId, int presetVersion, L
         }
         var record = new TournamentRecord(FORMAT, preset.id(), preset.version(),
                 ids, count, workers, deals);
-        try (var output = Files.newOutputStream(folder.resolve("tournament.json"), CREATE_NEW)) {
+        try (var output = Files.newOutputStream(folder.resolve(FILE_NAME), CREATE_NEW)) {
             JSON.writeValue(output, record);
         }
         return record;
     }
 
     static TournamentRecord read(Path folder) throws IOException {
-        try (var input = Files.newInputStream(folder.resolve("tournament.json"))) {
+        try (var input = Files.newInputStream(folder.resolve(FILE_NAME))) {
             return JSON.readValue(input, TournamentRecord.class);
         }
+    }
+
+    static long size(Path folder) throws IOException {
+        return Files.size(folder.resolve(FILE_NAME));
     }
 
     record NumberedDeal(int number, Deal cards) {}

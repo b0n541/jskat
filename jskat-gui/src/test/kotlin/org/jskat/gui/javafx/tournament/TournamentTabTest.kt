@@ -7,6 +7,7 @@ import javafx.stage.Stage
 import javafx.stage.WindowEvent
 import org.jskat.JSkatExit
 import org.jskat.control.command.general.ExitCommand
+import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.io.TempDir
 import java.util.concurrent.TimeUnit
@@ -64,8 +65,10 @@ class TournamentTabTest {
             tab.control<CheckBox>("entrant1").fire()
             val deals = tab.control<TextField>("deals")
             deals.text = "166667"
-            assertThat(tab.control<Label>("preview").text).contains("1000002 games", "166667 comparisons", "bytes", "Large")
+            assertThat(tab.control<Label>("preview").text).contains("1000002 games", "166667 comparisons", "MB including reserve", "Large")
             assertThat(start.isDisabled).isFalse()
+            deals.text = "1666666"
+            assertThat(tab.control<Label>("preview").text).contains("GB including reserve")
             deals.text = "1666667"
             assertThat(start.isDisabled).isTrue()
             deals.text = "1"
@@ -102,18 +105,28 @@ class TournamentTabTest {
             val tabs = TabPane(tab, Tab("Other"))
             assertThat(tab.running).isNull()
             assertThat(tab.control<Label>("progress").text)
-                .contains("0 / 6", "0 / 1", "deal 1", "A", "B", "seating 1", "104859136 bytes")
-            assertThat(tab.control<Label>("standings").text).contains("Provisional", "A v2 (test)")
+                .contains("0 / 6", "0 / 1", "deal 1", "A", "B", "seating 1", "Space required to resume: ${"%.1f".format(104.9)} MB")
+            assertThat(tab.control<Label>("standingsStatus").text).isEqualTo("Provisional Elo")
+            val standings = tab.control<TableView<TournamentSnapshot.Standing>>("standings")
+            assertThat(standings.columns.map { it.text })
+                .containsExactly("AI Player", "Elo Ranking", "Wins", "Draws", "Losses")
+            assertThat(standings.columns.map { it.getCellData(0) })
+                .containsExactly("A v2 (test)", "%.3f".format(1000.0), 0, 0, 0)
             tab.control<TextField>("workers").text = "2"
             tab.control<Button>("resume").fire()
             tabs.selectionModel.selectLast()
             tab.running!!
         }.get(15, TimeUnit.SECONDS)
         assertThat(completed.savedGames()).isEqualTo(6)
+        val usedBytes = Files.size(folder.resolve("tournament.json")) + Files.size(folder.resolve("results.jsonl"))
+        assertThat(completed.usedBytes()).isEqualTo(usedBytes)
         onFxThread {
-            assertThat(tab.control<Label>("progress").text).contains("6 / 6", "1 / 1")
-                .doesNotContain("bytes", "Elapsed", "games/s", "ETA")
-            assertThat(tab.control<Label>("standings").text).contains("Final")
+            assertThat(tab.control<Label>("progress").text)
+                .contains("6 / 6", "1 / 1", "Space used: ${TournamentWorkload.formatBytes(usedBytes)}")
+                .doesNotContain("Space required to resume", "Elapsed", "games/s", "ETA")
+            assertThat(tab.control<Label>("standingsStatus").text).isEqualTo("Final Elo")
+            assertThat(tab.control<TableView<TournamentSnapshot.Standing>>("standings").items)
+                .containsExactlyElementsOf(completed.standings().sortedByDescending { it.rating() })
             assertThat(tab.control<Button>("resume").isDisabled).isTrue()
             assertThat(tab.control<Button>("pause").isDisabled).isTrue()
         }
@@ -177,7 +190,10 @@ class TournamentTabTest {
             assertThat(displayed.await(10, TimeUnit.SECONDS)).isTrue()
             onFxThread {
                 assertThat(tab.control<Label>("progress").text)
-                    .contains("RUNNING", "Elapsed", "${"%.2f".format(0.0)} games/s", "ETA —")
+                    .containsSubsequence(
+                        "RUNNING", "Active workers 1", "Rated comparisons 0 / 1", "Saved games 0 / 6",
+                        "Elapsed time", "${"%.2f".format(0.0)} games/s", "ETA —"
+                    )
                 tab.control<Button>("pause").fire()
                 assertThat(tab.isClosable).isTrue()
                 Event.fireEvent(tab, Event(Tab.TAB_CLOSE_REQUEST_EVENT))
@@ -194,7 +210,8 @@ class TournamentTabTest {
         onFxThread { incompatible.openTournament(folder) }.get(10, TimeUnit.SECONDS)
         onFxThread {
             assertThat(incompatible.control<Label>("problems").text).contains("First", "Second", "Restore", "new tournament")
-            assertThat(incompatible.control<Label>("progress").text).contains("1 / 6", "104858880 bytes")
+            assertThat(incompatible.control<Label>("progress").text)
+                .contains("1 / 6", "Space required to resume: ${"%.1f".format(104.9)} MB")
             assertThat(incompatible.control<Button>("resume").isDisabled).isTrue()
         }
     }
@@ -266,7 +283,7 @@ class TournamentTabTest {
             onFxThread {
                 assertThat(tabs.selectionModel.selectedItem).isSameAs(tab)
                 assertThat(tab.control<Label>("problems").text).contains(folder.toString(), "Free up space", "resume")
-                assertThat(tab.control<Label>("progress").text).contains("0 / 6", "Active 1")
+                assertThat(tab.control<Label>("progress").text).contains("0 / 6", "Active workers 1")
             }
         } finally {
             finish.countDown()
@@ -276,7 +293,7 @@ class TournamentTabTest {
         onFxThread {
             assertThat(exits).isZero()
             assertThat(tabs.tabs).contains(tab)
-            assertThat(tab.control<Label>("progress").text).contains("Active 0")
+            assertThat(tab.control<Label>("progress").text).contains("Active workers 0")
         }
     }
 

@@ -71,7 +71,8 @@ class TournamentWorkloadTest {
             var failure = assertThrows(IOException.class,
                     () -> TournamentWorkload.checkSpace(folder, required, OptionalLong.of(required - 1)));
             assertTrue(failure.getMessage().contains(folder.toString()));
-            assertTrue(failure.getMessage().contains(Long.toString(required)));
+            assertTrue(failure.getMessage().contains("Free up at least 1 B"));
+            assertTrue(failure.getMessage().contains("Required " + TournamentWorkload.formatBytes(required)));
         }
     }
 

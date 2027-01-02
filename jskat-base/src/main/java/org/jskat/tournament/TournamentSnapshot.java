@@ -3,7 +3,15 @@ package org.jskat.tournament;
 import java.util.List;
 
 public record TournamentSnapshot(State state, int activeGames, int savedGames, int totalGames, int ratedComparisons,
-                                 int totalComparisons, GameId firstMissing, List<Standing> standings, List<String> problems) {
+                                 int totalComparisons, GameId firstMissing, List<Standing> standings,
+                                 List<String> problems, long usedBytes) {
+    public TournamentSnapshot(State state, int activeGames, int savedGames, int totalGames, int ratedComparisons,
+                              int totalComparisons, GameId firstMissing, List<Standing> standings,
+                              List<String> problems) {
+        this(state, activeGames, savedGames, totalGames, ratedComparisons, totalComparisons, firstMissing,
+                standings, problems, 0);
+    }
+
     public TournamentSnapshot {
         problems = List.copyOf(problems);
         standings = List.copyOf(standings);

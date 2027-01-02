@@ -6,6 +6,7 @@ import javafx.application.Platform
 import javafx.animation.Animation
 import javafx.animation.KeyFrame
 import javafx.animation.Timeline
+import javafx.beans.property.ReadOnlyObjectWrapper
 import javafx.util.Duration
 import javafx.geometry.Insets
 import javafx.geometry.Pos
@@ -14,6 +15,8 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.VBox
 import javafx.stage.DirectoryChooser
 import org.jskat.tournament.*
+import org.jskat.tournament.TournamentSnapshot.Standing
+import org.jskat.tournament.TournamentWorkload.formatBytes
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
@@ -62,7 +65,20 @@ class TournamentTab(
     private val pause = Button("Pause").apply { id = "pause"; isDisable = true }
     private val resume = Button("Resume").apply { id = "resume"; isDisable = true }
     private val progress = Label().apply { id = "progress"; isWrapText = true }
-    private val standings = Label().apply { id = "standings"; isWrapText = true }
+    private val standingsStatus = Label().apply { id = "standingsStatus" }
+    private val standings = TableView<Standing>().apply {
+        id = "standings"
+        prefHeight = 220.0
+        columnResizePolicy = TableView.CONSTRAINED_RESIZE_POLICY_FLEX_NEXT_COLUMN
+        columns.setAll(
+            standingsColumn("AI Player", 350.0) { it.entrant().description() },
+            standingsColumn("Elo Ranking", 110.0) { "%.3f".format(it.rating()) },
+            standingsColumn("Wins", 65.0, Standing::wins),
+            standingsColumn("Draws", 65.0, Standing::draws),
+            standingsColumn("Losses", 65.0, Standing::losses)
+        )
+        columns.drop(1).forEach { it.style = "-fx-alignment: center-right;" }
+    }
     private var resumable = false
     var running: CompletableFuture<TournamentSnapshot>? = null
         private set
@@ -126,6 +142,13 @@ class TournamentTab(
     private fun EntrantIdentity.description() = "${aiId()} v${implementationVersion()} (${configurationId()})" +
         (modelRelease()?.let { " · model $it" } ?: "")
 
+    private fun <T> standingsColumn(title: String, width: Double, value: (Standing) -> T) =
+        TableColumn<Standing, T>(title).apply {
+            prefWidth = width
+            isSortable = false
+            setCellValueFactory { ReadOnlyObjectWrapper(value(it.value)) }
+        }
+
     private fun selected() = selection.filterKeys { it.isSelected }.values.toList()
 
     private fun validateSetup() {
@@ -133,7 +156,7 @@ class TournamentTab(
             val plan = TournamentWorkload.preview(selected(), deals.text.toLongOrNull() ?: 0,
                 workers.text.toIntOrNull() ?: 0)
             preview.text = (if (plan.largeRun()) "Large tournament! " else "") +
-                "${plan.comparisons()} comparisons · ${plan.games()} games · ${plan.startBytes()} bytes including reserve"
+                "${plan.comparisons()} comparisons · ${plan.games()} games · ${formatBytes(plan.startBytes())} including reserve"
             start.isDisable = busy
         } catch (error: IllegalArgumentException) {
             preview.text = error.message
@@ -188,7 +211,7 @@ class TournamentTab(
             val controls = HBox(10.0, Label("Workers"), workers, resume).apply {
                 alignment = Pos.CENTER_LEFT
             }
-            body.children.setAll(controls, progress, standings)
+            body.children.setAll(controls, progress, VBox(4.0, standingsStatus, standings))
         }
         validateResume()
     }
@@ -265,7 +288,7 @@ class TournamentTab(
         val rate = if (elapsed.isPositive()) completed / (elapsed / 1.seconds) else 0.0
         val remaining = snapshot.totalGames() - snapshot.savedGames()
         val estimate = if (rate > 0) ceil(remaining / rate).toLong().seconds.toString() else "—"
-        return " · Elapsed ${elapsed.inWholeSeconds.seconds} · ${"%.2f".format(rate)} games/s · ETA $estimate"
+        return " · Elapsed time ${elapsed.inWholeSeconds.seconds} · ${"%.2f".format(rate)} games/s · ETA $estimate"
     }
 
     private fun renderProgress(snapshot: TournamentSnapshot, timing: String) {
@@ -277,21 +300,19 @@ class TournamentTab(
         }.orEmpty()
         val storage = if (snapshot.state() == TournamentSnapshot.State.PAUSED) {
             val remaining = snapshot.totalGames() - snapshot.savedGames()
-            "\nSpace required to resume: ${TournamentWorkload.resumeBytes(remaining.toLong())} bytes"
+            "\nSpace required to resume: ${formatBytes(TournamentWorkload.resumeBytes(remaining.toLong()))}"
         } else ""
-        progress.text = "${snapshot.state()} · Saved games ${snapshot.savedGames()} / ${snapshot.totalGames()}" +
-            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}" +
-            "$timing$missing$storage"
+        progress.text = "${snapshot.state()} · Active workers ${snapshot.activeGames()}" +
+            " · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}" +
+            " · Saved games ${snapshot.savedGames()} / ${snapshot.totalGames()}" +
+            "$timing$missing\nSpace used: ${formatBytes(snapshot.usedBytes())}$storage"
     }
 
     private fun render(snapshot: TournamentSnapshot, timing: String = "") {
         if (snapshot.state() != TournamentSnapshot.State.RUNNING) pause.isDisable = true
         renderProgress(snapshot, timing)
-        val rows = snapshot.standings()
-        val status = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final" else "Provisional"
-        standings.text = rows.sortedByDescending { it.rating() }.joinToString("\n", "$status Elo · Wins / Draws / Losses\n") {
-            "${it.entrant().description()}    ${"%.3f".format(it.rating())}    ${it.wins()} / ${it.draws()} / ${it.losses()}"
-        }
+        standingsStatus.text = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final Elo" else "Provisional Elo"
+        standings.items.setAll(snapshot.standings().sortedByDescending { it.rating() })
         if (closing && snapshot.problems().isNotEmpty()) revealFailure()
         problems.text = snapshot.problems().joinToString("\n")
     }

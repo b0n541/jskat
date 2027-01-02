@@ -15,6 +15,8 @@ import static org.jskat.tournament.TournamentRecord.JSON;
 
 final class TournamentResults {
     private final TournamentRecord record;
+    private final long recordBytes;
+    private long resultBytes;
     // 0 is missing, 1 passed in, 2..4 forehand through rearhand.
     private final byte[] outcomes;
     private final int[] values;
@@ -25,8 +27,9 @@ final class TournamentResults {
     private int cursor;
     private GameId firstMissing = GameId.FIRST;
 
-    TournamentResults(TournamentRecord record) {
+    TournamentResults(TournamentRecord record, long recordBytes) {
         this.record = record;
+        this.recordBytes = recordBytes;
         record.entrants().forEach(id -> standings.add(new Standing(id, Comparison.INITIAL_RATING, 0, 0, 0)));
         pairs = Math.toIntExact(TournamentWorkload.pairCount(record.entrants().size()));
         outcomes = new byte[record.dealCount() * pairs * Comparison.SEATING_COUNT];
@@ -35,7 +38,7 @@ final class TournamentResults {
 
     static TournamentResults read(TournamentRecord record, FileChannel channel, Path folder,
                                   List<String> problems) throws IOException {
-        var results = new TournamentResults(record);
+        var results = new TournamentResults(record, TournamentRecord.size(folder));
         // A result is committed only by its terminating newline. Carry a split
         // line into the next buffer and leave an incomplete final line untouched.
         var input = Channels.newInputStream(channel);
@@ -74,7 +77,13 @@ final class TournamentResults {
                     + "Restore a verified backup or start a new tournament.");
         }
         channel.position(end);
+        results.resultBytes = offset;
         return results;
+    }
+
+    void truncateIncompleteResult(FileChannel channel) throws IOException {
+        resultBytes = channel.position();
+        channel.truncate(resultBytes);
     }
 
     private void readGame(byte[] bytes, int start, int length) {
@@ -104,7 +113,17 @@ final class TournamentResults {
                 : new SavedGame(id, null, outcome.declarer(), outcome.value());
         var bytes = JSON.writeValueAsBytes(game);
         var buffer = ByteBuffer.allocate(bytes.length + 1).put(bytes).put((byte) '\n').flip();
-        disk.append(channel, buffer);
+        try {
+            disk.append(channel, buffer);
+        } catch (IOException failure) {
+            try {
+                resultBytes = channel.position();
+            } catch (IOException positionFailure) {
+                failure.addSuppressed(positionFailure);
+            }
+            throw failure;
+        }
+        resultBytes += bytes.length + 1L;
         accept(id, outcome);
     }
 
@@ -164,6 +183,6 @@ final class TournamentResults {
                 : active > 0 && pausing ? TournamentSnapshot.State.PAUSING
                 : active > 0 ? TournamentSnapshot.State.RUNNING : TournamentSnapshot.State.PAUSED;
         return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / Comparison.SEATING_COUNT,
-                outcomes.length / Comparison.SEATING_COUNT, firstMissing, standings, problems);
+                outcomes.length / Comparison.SEATING_COUNT, firstMissing, standings, problems, recordBytes + resultBytes);
     }
 }

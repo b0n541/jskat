@@ -97,7 +97,7 @@ public final class TournamentCoordinator {
             var snapshot = results.snapshot();
             long required = TournamentWorkload.resumeBytes(snapshot.totalGames() - snapshot.savedGames());
             TournamentWorkload.checkSpace(folder, required, disk.availableBytes(folder));
-            file.channel.truncate(file.channel.position());
+            results.truncateIncompleteResult(file.channel);
             return play(record, results, catalog.resolve(record.entrants()), workers, folder, file.channel, progress, sessions);
         } finally {
             reset();
@@ -138,7 +138,8 @@ public final class TournamentCoordinator {
             workload.checkStartSpace(folder);
             var entrants = catalog.resolve(ids);
             var record = TournamentRecord.create(folder, ids, deals, workers, generator, presets.getFirst());
-            return play(record, new TournamentResults(record), entrants, workers, folder, file.channel, progress, sessions);
+            var results = new TournamentResults(record, TournamentRecord.size(folder));
+            return play(record, results, entrants, workers, folder, file.channel, progress, sessions);
         }
     }
 
