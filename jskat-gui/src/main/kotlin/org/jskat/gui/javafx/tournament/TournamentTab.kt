@@ -19,8 +19,10 @@ import javafx.stage.Window
 import org.jskat.tournament.*
 import org.jskat.tournament.TournamentSnapshot.Standing
 import org.jskat.tournament.TournamentWorkload.formatBytes
-import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ceil
@@ -43,6 +45,7 @@ class TournamentTab(
 ) : Tab(TITLE) {
     companion object {
         private const val TITLE = "AI Tournament"
+        private val tournamentTimestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd-HH:mm:ss", Locale.ROOT)
 
         fun find(tabs: TabPane) = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
 
@@ -57,7 +60,10 @@ class TournamentTab(
 
     private val create = Button("New…")
     private val open = Button("Open…")
-    private val location = Label("Create a tournament or open a saved folder.").apply { isWrapText = true }
+    private val location = Label("Create a tournament or open a saved folder.").apply {
+        id = "location"
+        isWrapText = true
+    }
     private val deals = TextField("100").apply { id = "deals"; prefColumnCount = 8 }
     private val workers = TextField(TournamentWorkload.defaultWorkers().toString()).apply {
         id = "workers"
@@ -90,6 +96,7 @@ class TournamentTab(
     var running: CompletableFuture<TournamentSnapshot>? = null
         private set
     private var selection = emptyMap<CheckBox, EntrantIdentity>()
+    private lateinit var targetDirectory: Path
     private lateinit var folder: Path
     private lateinit var choices: EntrantCatalog
     private lateinit var coordinator: TournamentCoordinator
@@ -115,7 +122,14 @@ class TournamentTab(
         start.setOnAction {
             val ids = selected()
             val count = deals.text.toInt()
-            play { limit, updates -> coordinator.start(folder, ids, count, limit, updates) }
+            val timestamp = LocalDateTime.now().format(tournamentTimestamp)
+            // Windows does not allow colons in directory names.
+            val directoryTimestamp =
+                if (targetDirectory.fileSystem.separator == "\\") timestamp.replace(':', '-') else timestamp
+            val path = targetDirectory.resolve("jskat-tournament-$directoryTimestamp")
+            folder = path
+            showLocation(path)
+            play { limit, updates -> coordinator.start(path, ids, count, limit, updates) }
         }
         resume.setOnAction { play { limit, updates -> coordinator.resume(folder, limit, updates) } }
     }
@@ -124,12 +138,10 @@ class TournamentTab(
         .showDialog(tabPane.scene.window)?.toPath()
 
     fun newTournament(parent: Path): CompletableFuture<Path> {
-        return background("Creating tournament…", {
-            catalog() to Files.createTempDirectory(parent, "jskat-")
-        }) { (choices, path) ->
-            folder = path
+        return background("Loading tournament setup…", catalog) { choices ->
+            targetDirectory = parent
             this.choices = choices
-            location.text = path.toString()
+            location.text = "Target directory: ${parent.toAbsolutePath()}"
             selection = choices.entries().mapIndexed { index, entry ->
                 val box = CheckBox("${entry.displayName()} · ${entry.identity().description()}").apply {
                     id = "entrant$index"
@@ -142,8 +154,15 @@ class TournamentTab(
                 HBox(10.0, Label("Deals"), deals, Label("Workers"), workers).apply { alignment = Pos.CENTER_LEFT },
                 preview, start)
             validateSetup()
-            path
+            parent
         }
+    }
+
+    private fun showLocation(path: Path) {
+        val absolutePath = path.toAbsolutePath()
+        location.text = absolutePath.parent?.let {
+            "Target directory: $it\nTournament: ${absolutePath.fileName}"
+        } ?: "Target directory: $absolutePath"
     }
 
     private fun EntrantIdentity.description() = "${aiId()} v${implementationVersion()} (${configurationId()})" +
@@ -205,7 +224,7 @@ class TournamentTab(
         }) { (entries, snapshot) ->
             choices = entries
             folder = path
-            location.text = path.toString()
+            showLocation(path)
             resumable = snapshot.problems().isEmpty() && snapshot.state() == TournamentSnapshot.State.PAUSED
             showMonitor()
             render(snapshot)

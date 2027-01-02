@@ -55,13 +55,15 @@ class TournamentTabTest {
 
     private inline fun <reified T> Tab.control(id: String) = (content as ScrollPane).content.lookup("#$id") as T
 
+    private fun savedFolder(parent: Path): Path = Files.list(parent).use { it.toList().single() }
+
     @Test
     fun `new previews workload and prevents invalid schedules`(@TempDir parent: Path) {
         val tab = onFxThread { TournamentTab { EntrantCatalog.standard(null) } }
-        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
-        assertThat(folder).isDirectory()
-        assertThat(folder.parent).isEqualTo(parent)
+        onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        Files.list(parent).use { assertThat(it.toList()).isEmpty() }
         onFxThread {
+            assertThat(tab.control<Label>("location").text).isEqualTo("Target directory: $parent")
             val start = tab.control<Button>("start")
             tab.control<CheckBox>("entrant0").fire()
             assertThat(start.isDisabled).isTrue()
@@ -90,21 +92,21 @@ class TournamentTabTest {
             }
         })
         val original = onFxThread { TournamentTab { choices(true) } }
-        val folder = onFxThread { original.newTournament(parent) }.get(10, TimeUnit.SECONDS)
-        onFxThread {
-            original.control<CheckBox>("entrant0").fire()
-            original.control<CheckBox>("entrant1").fire()
-            original.control<TextField>("deals").text = "1"
-            original.control<TextField>("workers").text = "1"
-            original.control<Button>("start").fire()
-            original.running!!
-        }.get(10, TimeUnit.SECONDS)
+        onFxThread { original.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        original.startOneDeal(1).get(10, TimeUnit.SECONDS)
+        val folder = savedFolder(parent)
+        val timeSeparator = if (parent.fileSystem.separator == "\\") "-" else ":"
+        assertThat(folder.fileName.toString())
+            .matches("jskat-tournament-\\d{4}-\\d{2}-\\d{2}-\\d{2}$timeSeparator\\d{2}$timeSeparator\\d{2}")
+        val location = "Target directory: $parent\nTournament: ${folder.fileName}"
         val tab = onFxThread {
+            assertThat(original.control<Label>("location").text).isEqualTo(location)
             assertThat(original.control<Label>("problems").text).contains("Player unavailable")
             TournamentTab { choices(false) }
         }
         onFxThread { tab.openTournament(folder) }.get(10, TimeUnit.SECONDS)
         val completed = onFxThread {
+            assertThat(tab.control<Label>("location").text).isEqualTo(location)
             val tabs = TabPane(tab, Tab("Other"))
             assertThat(tab.running).isNull()
             assertThat(tab.control<Label>("progress").text)
@@ -184,7 +186,7 @@ class TournamentTabTest {
                 blockingCatalog(entered, release)
             }
         }
-        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
         val tabs = onFxThread { TabPane(tab) }
         val run = onFxThread {
             tab.control<CheckBox>("entrant0").fire()
@@ -219,7 +221,7 @@ class TournamentTabTest {
         assertThat(run.get(10, TimeUnit.SECONDS).savedGames()).isEqualTo(1)
         onFxThread { assertThat(tabs.tabs).isEmpty() }
         val incompatible = onFxThread { TournamentTab { EntrantCatalog(emptyList()) } }
-        onFxThread { incompatible.openTournament(folder) }.get(10, TimeUnit.SECONDS)
+        onFxThread { incompatible.openTournament(savedFolder(parent)) }.get(10, TimeUnit.SECONDS)
         onFxThread {
             assertThat(incompatible.control<Label>("problems").text).contains("First", "Second", "Restore", "new tournament")
             assertThat(incompatible.control<Label>("progress").text)
@@ -234,7 +236,7 @@ class TournamentTabTest {
         val release = CountDownLatch(1)
         val catalog = blockingCatalog(entered, release)
         val tab = onFxThread { TournamentTab { catalog } }
-        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
         val run = tab.startOneDeal(1)
         var exits = 0
         try {
@@ -261,7 +263,7 @@ class TournamentTabTest {
         }
         run.get(10, TimeUnit.SECONDS)
         onFxThread { assertThat(exits).isOne() }
-        assertThat(TournamentCoordinator(catalog).open(folder).savedGames()).isOne()
+        assertThat(TournamentCoordinator(catalog).open(savedFolder(parent)).savedGames()).isOne()
     }
 
     private fun closeWithConfirmation(stage: Stage, buttonText: String) {
@@ -302,13 +304,14 @@ class TournamentTabTest {
         val tab = onFxThread {
             TournamentTab(confirmClose = { true }, coordinatorFactory = ::fullDiskCoordinator) { catalog }
         }
-        val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
+        onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
         val run = tab.startOneDeal(2)
         var exits = 0
         val error = CountDownLatch(1)
         val tabs = onFxThread { TabPane(Tab("Other"), tab) }
         try {
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue()
+            val folder = savedFolder(parent)
             onFxThread {
                 tab.control<Label>("problems").textProperty().addListener { _, _, message ->
                     if ("Disk full" in message) error.countDown()
