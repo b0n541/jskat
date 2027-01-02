@@ -24,8 +24,6 @@ public class MLPlayerPro extends AbstractMLPlayer {
 
     private static final Logger logger = LoggerFactory.getLogger(MLPlayerPro.class);
 
-    private final boolean requireTransformer;
-
     // Game evaluation transformer model
     private CardSetEvaluatorWrapper gameEvalTransformerModel;
 
@@ -40,13 +38,13 @@ public class MLPlayerPro extends AbstractMLPlayer {
         this(models, false);
     }
 
-    /** Create a player that never falls back to dense bidding. */
+    /** Require every model decision to succeed, including transformer bidding. */
     public static MLPlayerPro requiringTransformer(ResolvedModelSet models) {
         return new MLPlayerPro(models, true);
     }
 
-    private MLPlayerPro(ResolvedModelSet models, boolean requireTransformer) {
-        this.requireTransformer = requireTransformer;
+    private MLPlayerPro(ResolvedModelSet models, boolean strictInference) {
+        super(strictInference);
         setPlayerName("MLPlayerPro");
         try {
             initializeModels(models);
@@ -75,9 +73,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
                 this.biddingTransformerModel = new PreSkatTransformerWrapper(models.biddingTransformer().toString());
                 logger.info("Bidding transformer loaded - using attention-based bidding");
             } catch (OrtException | IOException e) {
-                if (requireTransformer) {
-                    throw new IllegalStateException("Cannot load bidding_transformer.onnx", e);
-                }
+                rejectFallback("Cannot load bidding_transformer.onnx", e);
                 logger.warn("Bidding transformer could not be loaded, falling back to dense bidding model");
                 this.biddingTransformerModel = null;
             }
@@ -137,7 +133,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
                 logger.debug("Transformer max hand bid at {}: {}", BID_CONFIDENCE_THRESHOLD, maxHandBid);
 
                 // Run dense model only for comparison logging when info logging is enabled
-                if (logger.isInfoEnabled()) {
+                if (!strictInference && logger.isInfoEnabled()) {
                     try {
                         float[] features = MLFeatureExtractor.extractBiddingFeatures(hand, position);
                         ONNXModelWrapper.BiddingResult denseResult = biddingDenseModel.predictBidding(features);
@@ -163,9 +159,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
                 return;
 
             } catch (OrtException e) {
-                if (requireTransformer) {
-                    throw new IllegalStateException("Bidding transformer inference failed", e);
-                }
+                rejectFallback("Bidding transformer inference failed", e);
                 logger.warn("Bidding transformer inference failed, falling back to dense bidding model", e);
             }
         }
@@ -238,6 +232,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
             return new GameSearchResult(contract, winProb, expectedValue, gameValue);
 
         } catch (OrtException e) {
+            rejectFallback("Game evaluation inference failed", e);
             logger.error("Game eval transformer inference failed for contract: {}", contract, e);
             return null;
         }

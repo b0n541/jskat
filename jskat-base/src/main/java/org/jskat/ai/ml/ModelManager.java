@@ -76,6 +76,14 @@ public final class ModelManager {
         return storeDirectory;
     }
 
+    /** Locate an artifact for diagnostics even when the release failed inspection. */
+    public Path localArtifact(String version, String name) {
+        if (!SUPPORTED_VERSIONS.contains(version) || !REQUIRED_MODEL_FILES.contains(name)) {
+            throw new IllegalArgumentException("Unknown model artifact");
+        }
+        return storeDirectory.resolve("releases").resolve("v" + version).resolve(name);
+    }
+
     /**
      * Inspects only the local Active marker and files. It never creates directories or contacts the network.
      * @return current local model availability

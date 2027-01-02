@@ -1,6 +1,14 @@
 package org.jskat.tournament;
 
+import ai.onnxruntime.OrtException;
+import org.jskat.ai.ml.AbstractMLPlayer;
+import org.jskat.ai.ml.MLPlayer;
 import org.jskat.ai.ml.ModelManager;
+import org.jskat.data.GameContract;
+import org.jskat.util.Card;
+import org.jskat.util.CardList;
+import org.jskat.util.GameType;
+import org.jskat.util.Player;
 import org.jskat.ai.ml.ResolvedModelSet;
 import org.jskat.ai.rnd.AIPlayerRND;
 import org.junit.jupiter.api.Test;
@@ -13,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 class EntrantCatalogTest {
     private final EntrantIdentity baseline = new EntrantIdentity("test", "1", "default");
@@ -63,6 +72,42 @@ class EntrantCatalogTest {
 
     @Test
     void proRejectsBrokenBiddingTransformerEvenWhenDenseLoads(@TempDir Path directory) throws IOException {
+        var models = incompatibleModels(directory);
+        Files.writeString(models.biddingTransformer(), "broken");
+        var catalog = EntrantCatalog.standard(models);
+        var selected = catalog.entries().stream().map(Entrant::identity).toList();
+
+        assertThat(catalog.verify(selected)).singleElement().asString().contains("ml-pro", "bidding_transformer");
+    }
+
+    @Test
+    void tournamentPlayersRejectInferenceFallbacksButOrdinaryBiddingStillWorks(@TempDir Path directory)
+            throws IOException {
+        var models = incompatibleModels(directory);
+        var cards = new CardList(List.of(Card.values()).subList(0, 10));
+        for (var entry : EntrantCatalog.standard(models).entries()) {
+            if (entry.identity().modelRelease() == null) continue;
+            try (var player = (AbstractMLPlayer) entry.factory().get()) {
+                player.newGame(Player.FOREHAND);
+                player.takeCards(cards);
+                assertThatIllegalStateException().isThrownBy(() -> player.bidMore(18))
+                        .withMessageContaining("Bidding").withRootCauseInstanceOf(OrtException.class);
+                assertThatIllegalStateException().isThrownBy(player::announceGame)
+                        .withMessageContaining("Game").withRootCauseInstanceOf(OrtException.class);
+                player.startGame(Player.FOREHAND, new GameContract(GameType.GRAND));
+                player.newTrick(1, Player.FOREHAND);
+                assertThatIllegalStateException().isThrownBy(player::playCard)
+                        .withMessageContaining("Card play").withRootCauseInstanceOf(OrtException.class);
+            }
+        }
+        try (var ordinary = new MLPlayer(models)) {
+            ordinary.newGame(Player.FOREHAND);
+            ordinary.takeCards(cards);
+            assertThat(ordinary.bidMore(18)).isEqualTo(18);
+        }
+    }
+
+    private static ResolvedModelSet incompatibleModels(Path directory) throws IOException {
         // Minimal ONNX graph with one float input, Identity node and one float output.
         var graph = java.util.HexFormat.of().parseHex(
                 "08083a370a100a017812017922084964656e746974791201675a0f0a0178120a0a08"
@@ -71,12 +116,23 @@ class EntrantCatalogTest {
         for (String name : ModelManager.REQUIRED_MODEL_FILES) {
             artifacts.put(name, Files.write(directory.resolve(name), graph));
         }
-        var models = ResolvedModelSet.of("1.4.0", artifacts);
-        Files.writeString(models.biddingTransformer(), "broken");
-        var catalog = EntrantCatalog.standard(models);
-        var selected = catalog.entries().stream().map(Entrant::identity).toList();
+        return ResolvedModelSet.of("1.4.0", artifacts);
+    }
 
-        assertThat(catalog.verify(selected)).singleElement().asString().contains("ml-pro", "bidding_transformer");
+    @Test
+    void unavailableInstallationReportsInspectionAndEveryBrokenSavedFile(@TempDir Path store) throws IOException {
+        var release = Files.createDirectories(store.resolve("releases/v1.4.0"));
+        Files.writeString(store.resolve("active"), "v1.4.0");
+        var models = incompatibleModels(release);
+        var saved = EntrantCatalog.standard(models).entries().getLast().identity();
+        Files.delete(models.biddingTransformer());
+        Files.writeString(models.cardPlayTransformer(), "damaged");
+
+        var catalog = EntrantCatalog.local(new ModelManager(store, null));
+        assertThat(String.join("\n", catalog.verify(List.of(saved, baseline))))
+                .contains("models.json", "bidding_transformer.onnx missing", "card_play_transformer.onnx SHA-256 mismatch",
+                        "Unavailable entrant: test")
+                .doesNotContain("game_eval_transformer.onnx");
     }
 
     @Test

@@ -1,10 +1,6 @@
 package org.jskat.tournament;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.jskat.tournament.TournamentSnapshot.Standing;
 
 import java.io.IOException;
@@ -15,13 +11,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.jskat.tournament.TournamentRecord.JSON;
+
 final class TournamentResults {
-    private static final JsonMapper JSON = JsonMapper.builder()
-            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-            .build();
     private final TournamentRecord record;
     // 0 is missing, 1 passed in, 2..4 forehand through rearhand.
     private final byte[] outcomes;
@@ -29,16 +21,15 @@ final class TournamentResults {
     private final int pairs;
     private int saved;
     private final ArrayList<Standing> standings = new ArrayList<>();
-    private final ArrayList<GameOutcome> comparison = new ArrayList<>(6);
+    private final ArrayList<GameOutcome> comparison = new ArrayList<>(Comparison.SEATING_COUNT);
     private int cursor;
     private GameId firstMissing = GameId.FIRST;
 
     TournamentResults(TournamentRecord record) {
         this.record = record;
         record.entrants().forEach(id -> standings.add(new Standing(id, Comparison.INITIAL_RATING, 0, 0, 0)));
-        int n = record.entrants().size();
-        pairs = n * (n - 1) / 2;
-        outcomes = new byte[record.dealCount() * pairs * 6];
+        pairs = Math.toIntExact(TournamentWorkload.pairCount(record.entrants().size()));
+        outcomes = new byte[record.dealCount() * pairs * Comparison.SEATING_COUNT];
         values = new int[outcomes.length];
     }
 
@@ -120,13 +111,13 @@ final class TournamentResults {
     private int index(GameId id) {
         int n = record.entrants().size();
         if (id.deal() < 1 || id.deal() > record.dealCount() || id.first() < 0 || id.first() >= id.second()
-                || id.second() >= n || id.seating() < 1 || id.seating() > 6) {
+                || id.second() >= n || id.seating() < 1 || id.seating() > Comparison.SEATING_COUNT) {
             throw new IllegalArgumentException("Unknown game " + id);
         }
         // Triangular rows of unordered pairs in saved entrant order.
         int preceding = id.first() * (2 * n - id.first() - 1) / 2;
         int pair = preceding + id.second() - id.first() - 1;
-        return ((id.deal() - 1) * pairs + pair) * 6 + id.seating() - 1;
+        return ((id.deal() - 1) * pairs + pair) * Comparison.SEATING_COUNT + id.seating() - 1;
     }
 
     boolean saved(GameId id) {
@@ -156,7 +147,7 @@ final class TournamentResults {
         while (cursor < outcomes.length && outcomes[cursor] > 0) {
             int code = outcomes[cursor];
             comparison.add(new GameOutcome(code == 1 ? null : code - 2, values[cursor]));
-            if (comparison.size() == 6) {
+            if (comparison.size() == Comparison.SEATING_COUNT) {
                 int a = firstMissing.first();
                 int b = firstMissing.second();
                 var first = standings.get(a);
@@ -172,7 +163,7 @@ final class TournamentResults {
         var state = saved == outcomes.length ? TournamentSnapshot.State.COMPLETED
                 : active > 0 && pausing ? TournamentSnapshot.State.PAUSING
                 : active > 0 ? TournamentSnapshot.State.RUNNING : TournamentSnapshot.State.PAUSED;
-        return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / 6,
-                outcomes.length / 6, firstMissing, standings, problems);
+        return new TournamentSnapshot(state, active, saved, outcomes.length, cursor / Comparison.SEATING_COUNT,
+                outcomes.length / Comparison.SEATING_COUNT, firstMissing, standings, problems);
     }
 }

@@ -24,6 +24,10 @@ public record Deal(List<Card> forehand, List<Card> middlehand, List<Card> rearha
         }
     }
 
+    static Deal fromDeck(List<Card> deck) {
+        return new Deal(deck.subList(0, 10), deck.subList(10, 20), deck.subList(20, 30), deck.subList(30, deck.size()));
+    }
+
     CardDeck deck() {
         return new CardDeck(forehand, middlehand, rearhand, skat);
     }

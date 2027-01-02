@@ -4,7 +4,6 @@ import org.jskat.util.Card;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -88,9 +87,7 @@ public final class TournamentCoordinator {
 
     public TournamentSnapshot resume(Path folder, int workers, Consumer<TournamentSnapshot> progress) throws IOException {
         begin();
-        try (var file = ResultsFile.open(folder, READ, WRITE);
-             var lock = file.channel.tryLock()) {
-            if (lock == null) throw new IOException("Tournament already locked: " + folder);
+        try (var file = ResultsFile.open(folder, READ, WRITE)) {
             var record = TournamentRecord.read(folder);
             TournamentWorkload.preview(record.entrants(), record.dealCount(), workers);
             var problems = compatibility(record);
@@ -101,8 +98,6 @@ public final class TournamentCoordinator {
             TournamentWorkload.checkSpace(folder, required, disk.availableBytes(folder));
             file.channel.truncate(file.channel.position());
             return play(record, results, catalog.resolve(record.entrants()), workers, folder, file.channel, progress);
-        } catch (OverlappingFileLockException conflict) {
-            throw new IOException("Tournament already locked: " + folder, conflict);
         } finally {
             reset();
         }
@@ -136,16 +131,12 @@ public final class TournamentCoordinator {
                 throw new IOException("Choose a fresh tournament directory: " + folder);
             }
         }
-        try (var file = ResultsFile.open(folder, CREATE_NEW, WRITE);
-             var lock = file.channel.tryLock()) {
-            if (lock == null) throw new IOException("Tournament already locked: " + folder);
+        try (var file = ResultsFile.open(folder, CREATE_NEW, WRITE)) {
             verify(ids);
             workload.checkStartSpace(folder);
             var entrants = catalog.resolve(ids);
             var record = TournamentRecord.create(folder, ids, deals, workers, generator, presets.getFirst());
             return play(record, new TournamentResults(record), entrants, workers, folder, file.channel, progress);
-        } catch (OverlappingFileLockException conflict) {
-            throw new IOException("Tournament already locked: " + folder, conflict);
         }
     }
 
@@ -221,6 +212,6 @@ public final class TournamentCoordinator {
     private static Deal shuffle() {
         var deck = new ArrayList<>(List.of(Card.values()));
         Collections.shuffle(deck);
-        return new Deal(deck.subList(0, 10), deck.subList(10, 20), deck.subList(20, 30), deck.subList(30, 32));
+        return Deal.fromDeck(deck);
     }
 }

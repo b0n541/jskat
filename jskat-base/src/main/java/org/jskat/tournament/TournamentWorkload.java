@@ -18,10 +18,13 @@ public final class TournamentWorkload {
     private final long comparisons;
     private final long games;
 
+    static long pairCount(long entrants) {
+        return Math.multiplyExact(entrants, entrants - 1) / 2;
+    }
+
     private TournamentWorkload(long entrants, long deals) {
-        long pairs = Math.multiplyExact(entrants, entrants - 1) / 2;
-        comparisons = Math.multiplyExact(deals, pairs);
-        games = Math.multiplyExact(comparisons, 6);
+        comparisons = Math.multiplyExact(deals, pairCount(entrants));
+        games = Math.multiplyExact(comparisons, Comparison.SEATING_COUNT);
         if (games > MAX_GAMES) {
             throw new IllegalArgumentException("Schedule exceeds 10,000,000 games. Reduce deals or entrants.");
         }

@@ -1,6 +1,9 @@
 package org.jskat.tournament;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.MapperFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.jskat.util.Card;
 
 import java.io.IOException;
@@ -18,7 +21,13 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 
 record TournamentRecord(int formatVersion, String presetId, int presetVersion, List<EntrantIdentity> entrants,
                         int dealCount, int workers, PackedDeals deals) {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    static final JsonMapper JSON = JsonMapper.builder()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            .enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .build();
     private static final int FORMAT = 1;
 
     TournamentRecord {
@@ -64,7 +73,7 @@ record TournamentRecord(int formatVersion, String presetId, int presetVersion, L
         }
 
         @Override public boolean add(NumberedDeal next) {
-            if (next.number() != size + 1 || size >= TournamentWorkload.MAX_GAMES / 6) {
+            if (next.number() != size + 1 || size >= TournamentWorkload.MAX_GAMES / Comparison.SEATING_COUNT) {
                 throw new IllegalArgumentException("Invalid deal number " + next.number());
             }
             if (size % CHUNK == 0) {
@@ -91,7 +100,7 @@ record TournamentRecord(int formatVersion, String presetId, int presetVersion, L
                 cards[i] = CARDS[packed[offset + i]];
             }
             var deck = Arrays.asList(cards);
-            return new Deal(deck.subList(0, 10), deck.subList(10, 20), deck.subList(20, 30), deck.subList(30, 32));
+            return Deal.fromDeck(deck);
         }
 
         @Override public Iterator<NumberedDeal> iterator() {

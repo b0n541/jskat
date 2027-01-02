@@ -35,6 +35,20 @@ class TournamentCoordinatorTest {
     private final List<EntrantIdentity> ids = catalog.entries().stream().map(Entrant::identity).toList();
 
     @Test
+    void rejectsAmbiguousTournamentMetadataBeforeResume() throws IOException {
+        var coordinator = new TournamentCoordinator(catalog);
+        coordinator.pause();
+        coordinator.start(folder, ids, 1, 1);
+        var metadata = folder.resolve("tournament.json");
+        var original = Files.readString(metadata);
+        for (String invalid : List.of("1.5", "\"1\"", "1,\"presetVersion\":1", "null")) {
+            Files.writeString(metadata, original.replace("\"presetVersion\":1", "\"presetVersion\":" + invalid));
+            assertThrows(IOException.class, () -> coordinator.resume(folder, 1), invalid);
+        }
+        assertEquals(0, Files.size(folder.resolve("results.jsonl")));
+    }
+
+    @Test
     void secondRunCannotInterfereWithPauseOnSameCoordinator() throws IOException {
         var coordinator = new TournamentCoordinator(catalog);
         var paused = coordinator.start(folder, ids, 1, 1, snapshot -> {
@@ -366,8 +380,7 @@ class TournamentCoordinatorTest {
     private static Deal fixedDeal(int rotation) {
         var cards = new ArrayList<>(List.of(Card.values()));
         Collections.rotate(cards, rotation);
-        return new Deal(cards.subList(0, 10), cards.subList(10, 20),
-                cards.subList(20, 30), cards.subList(30, 32));
+        return Deal.fromDeck(cards);
     }
 
     private static Entrant passing(String name) {

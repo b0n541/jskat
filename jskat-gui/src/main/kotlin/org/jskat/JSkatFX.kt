@@ -129,7 +129,7 @@ internal class JSkatExit(stage: Stage, private val tabs: TabPane, private val ex
     fun exitJSkatOn(command: ExitCommand) = requestExit()
 
     private fun requestExit() {
-        val tournament = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
+        val tournament = TournamentTab.find(tabs)
         if (tournament == null) exit() else tournament.requestClose(exit)
     }
 }

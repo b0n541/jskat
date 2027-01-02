@@ -10,6 +10,8 @@ public final class Comparison {
     public static final double INITIAL_RATING = 1500;
     private static final List<String> SEATINGS = List.of("AAB", "ABA", "BAA", "ABB", "BAB", "BBA");
 
+    static final int SEATING_COUNT = SEATINGS.size();
+
     private Comparison() {}
 
     /** Play only the requested seating so missing games can be retried independently. */
@@ -25,12 +27,12 @@ public final class Comparison {
 
     /** Rate saved outcomes in seating order, using both entrants' pre-comparison ratings. */
     public static Optional<Result> rate(double firstRating, double secondRating, List<GameOutcome> outcomes) {
-        if (outcomes.size() != SEATINGS.size()) {
+        if (outcomes.size() != SEATING_COUNT) {
             return Optional.empty();
         }
         int first = 0;
         int second = 0;
-        for (int i = 0; i < SEATINGS.size(); i++) {
+        for (int i = 0; i < SEATING_COUNT; i++) {
             var outcome = outcomes.get(i);
             if (outcome == null) {
                 return Optional.empty();

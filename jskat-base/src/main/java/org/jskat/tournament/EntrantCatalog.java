@@ -3,11 +3,13 @@ package org.jskat.tournament;
 import org.jskat.ai.ml.MLPlayer;
 import org.jskat.ai.ml.MLPlayerPro;
 import org.jskat.ai.ml.ModelManager;
+import org.jskat.ai.ml.ModelUnavailable;
 import org.jskat.ai.ml.ResolvedModelSet;
 import org.jskat.ai.newalgorithm.AlgorithmAI;
 import org.jskat.ai.rnd.AIPlayerRND;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,13 +22,18 @@ import java.util.stream.Collectors;
 public final class EntrantCatalog {
     private final List<Entrant> entries;
     private final ResolvedModelSet models;
+    private final LocalFailure failure;
+
+    private record LocalFailure(ModelManager manager, ModelUnavailable reason) {}
+
     private final Map<EntrantIdentity, Entrant> byIdentity;
 
     public EntrantCatalog(List<Entrant> entries) {
-        this(entries, null);
+        this(entries, null, null);
     }
 
-    private EntrantCatalog(List<Entrant> entries, ResolvedModelSet models) {
+    private EntrantCatalog(List<Entrant> entries, ResolvedModelSet models, LocalFailure failure) {
+        this.failure = failure;
         this.models = models;
         this.entries = List.copyOf(entries);
         byIdentity = entries.stream().collect(Collectors.toUnmodifiableMap(Entrant::identity, Function.identity()));
@@ -46,7 +53,9 @@ public final class EntrantCatalog {
             }
             if (id.modelRelease() != null && (models == null || !models.version().equals(id.modelRelease()))) {
                 problems.add(id.aiId() + " " + id.implementationVersion() + " (" + id.configurationId()
-                        + ") requires model release " + id.modelRelease());
+                        + ") requires model release " + id.modelRelease()
+                        + (failure == null ? "" : ": " + failure.reason().message()));
+                if (failure != null) verifyArtifacts(id, problems);
                 continue;
             }
             int before = problems.size();
@@ -77,18 +86,28 @@ public final class EntrantCatalog {
     }
 
     public static EntrantCatalog standard() {
-        return standard(new ModelManager().inspectLocalAvailability().resolvedModelSet());
+        return local(new ModelManager());
+    }
+
+    static EntrantCatalog local(ModelManager manager) {
+        var inspection = manager.inspectLocalAvailability();
+        return standard(inspection.resolvedModelSet(), inspection.isAvailable() ? null
+                : new LocalFailure(manager, inspection.unavailable()));
     }
 
     public static EntrantCatalog standard(ResolvedModelSet models) {
+        return standard(models, null);
+    }
+
+    private static EntrantCatalog standard(ResolvedModelSet models, LocalFailure failure) {
         var entries = new ArrayList<Entrant>();
         entries.add(new Entrant(new EntrantIdentity("random", "1", "default"), "Random", AIPlayerRND::new));
         entries.add(new Entrant(new EntrantIdentity("algorithm", "1", "default"), "Algorithm", AlgorithmAI::new));
         if (models != null) {
-            entries.add(new Entrant(mlIdentity(models, false), "ML Player", () -> new MLPlayer(models)));
+            entries.add(new Entrant(mlIdentity(models, false), "ML Player", () -> MLPlayer.forTournament(models)));
             entries.add(new Entrant(mlIdentity(models, true), "ML Player Pro", () -> MLPlayerPro.requiringTransformer(models)));
         }
-        return new EntrantCatalog(entries, models);
+        return new EntrantCatalog(entries, models, failure);
     }
 
     private static EntrantIdentity mlIdentity(ResolvedModelSet models, boolean pro) {
@@ -99,24 +118,26 @@ public final class EntrantCatalog {
                 continue;
             }
             checksums.put(file, models.checksums().containsKey(file)
-                    ? models.checksums().get(file) : checksum(models, file));
+                    ? models.checksums().get(file) : checksum(models::path, file));
         }
         return new EntrantIdentity(pro ? "ml-pro" : "ml", "1", pro ? "transformer" : "dense",
                 models.version(), checksums);
     }
 
-    private static String checksum(ResolvedModelSet models, String file) {
+    private static String checksum(Function<String, Path> paths, String file) {
         try {
-            return ModelManager.sha256(models.path(file));
+            return ModelManager.sha256(paths.apply(file));
         } catch (IOException | IllegalArgumentException e) {
             return "";
         }
     }
 
     private void verifyArtifacts(EntrantIdentity id, List<String> problems) {
+        Function<String, Path> paths = failure == null ? models::path
+                : name -> failure.manager().localArtifact(id.modelRelease(), name);
         id.checksums().forEach((file, expected) -> {
-            String actual = checksum(models, file);
-            if (actual.isEmpty() || !actual.equals(expected)) {
+            String actual = checksum(paths, file);
+            if (actual.isEmpty() || !actual.equalsIgnoreCase(expected)) {
                 problems.add(id.aiId() + ": " + file + (actual.isEmpty() ? " missing or unreadable" : " SHA-256 mismatch"));
             }
         });

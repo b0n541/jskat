@@ -31,9 +31,11 @@ class TournamentTab(
     companion object {
         private const val TITLE = "AI Tournament"
 
+        fun find(tabs: TabPane) = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
+
         fun menuItem(tabs: TabPane) = MenuItem(TITLE).apply {
             setOnAction {
-                val tournament = tabs.tabs.filterIsInstance<TournamentTab>().firstOrNull()
+                val tournament = find(tabs)
                     ?: TournamentTab().also { tabs.tabs.add(it) }
                 tabs.selectionModel.select(tournament)
             }
@@ -251,8 +253,12 @@ class TournamentTab(
             "\nFirst missing: deal ${id.deal()}, $a vs $b, seating ${id.seating()}"
         }.orEmpty()
         if (snapshot.state() != TournamentSnapshot.State.RUNNING) pause.isDisable = true
+        val storage = if (snapshot.state() == TournamentSnapshot.State.PAUSED) {
+            val remaining = snapshot.totalGames() - snapshot.savedGames()
+            "\nSpace required to resume: ${TournamentWorkload.resumeBytes(remaining.toLong())} bytes"
+        } else ""
         progress.text = "${snapshot.state()} · Saved games ${snapshot.savedGames()} / ${snapshot.totalGames()}" +
-            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}$missing"
+            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}$missing$storage"
         val status = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final" else "Provisional"
         standings.text = rows.sortedByDescending { it.rating() }.joinToString("\n", "$status Elo · Wins / Draws / Losses\n") {
             "${it.entrant().description()}    ${"%.3f".format(it.rating())}    ${it.wins()} / ${it.draws()} / ${it.losses()}"

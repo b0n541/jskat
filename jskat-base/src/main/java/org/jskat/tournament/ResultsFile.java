@@ -3,6 +3,7 @@ package org.jskat.tournament;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
+import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Closing even an unrelated descriptor may release this process's POSIX lock.
  * Reserve the file before opening any coordinator channel, including readers. */
@@ -29,12 +31,24 @@ final class ResultsFile implements AutoCloseable {
         var mode = Set.of(options);
         if (!mode.contains(CREATE_NEW)) {
             for (var existing : OPEN) {
-                if (Files.isSameFile(path, existing)) throw new IOException("Tournament already locked: " + folder);
+                if (Files.isSameFile(path, existing)) throw locked(folder, null);
             }
         }
         var channel = FileChannel.open(path, mode);
-        OPEN.add(path);
-        return new ResultsFile(path, channel);
+        try {
+            // The exclusive lock lasts until close(), including validation and repair.
+            if (mode.contains(WRITE) && channel.tryLock() == null) throw locked(folder, null);
+            OPEN.add(path);
+            return new ResultsFile(path, channel);
+        } catch (IOException | RuntimeException failure) {
+            channel.close();
+            if (failure instanceof OverlappingFileLockException) throw locked(folder, failure);
+            throw failure;
+        }
+    }
+
+    private static IOException locked(Path folder, Exception cause) {
+        return new IOException("Tournament already locked: " + folder, cause);
     }
 
     @Override public void close() throws IOException {

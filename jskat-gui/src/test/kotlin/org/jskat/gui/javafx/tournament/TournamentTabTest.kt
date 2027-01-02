@@ -101,7 +101,8 @@ class TournamentTabTest {
         val completed = onFxThread {
             val tabs = TabPane(tab, Tab("Other"))
             assertThat(tab.running).isNull()
-            assertThat(tab.control<Label>("progress").text).contains("0 / 6", "0 / 1", "deal 1", "A", "B", "seating 1")
+            assertThat(tab.control<Label>("progress").text)
+                .contains("0 / 6", "0 / 1", "deal 1", "A", "B", "seating 1", "104859136 bytes")
             assertThat(tab.control<Label>("standings").text).contains("Provisional", "A v2 (test)")
             tab.control<TextField>("workers").text = "2"
             tab.control<Button>("resume").fire()
@@ -110,7 +111,7 @@ class TournamentTabTest {
         }.get(15, TimeUnit.SECONDS)
         assertThat(completed.savedGames()).isEqualTo(6)
         onFxThread {
-            assertThat(tab.control<Label>("progress").text).contains("6 / 6", "1 / 1")
+            assertThat(tab.control<Label>("progress").text).contains("6 / 6", "1 / 1").doesNotContain("bytes")
             assertThat(tab.control<Label>("standings").text).contains("Final")
             assertThat(tab.control<Button>("resume").isDisabled).isTrue()
             assertThat(tab.control<Button>("pause").isDisabled).isTrue()
@@ -154,13 +155,7 @@ class TournamentTabTest {
         val release = CountDownLatch(1)
         val tab = onFxThread {
             TournamentTab(confirmClose = { true }) {
-                EntrantCatalog(listOf("First", "Second").map {
-                    Entrant(EntrantIdentity(it, "1", "default"), it) {
-                        entered.countDown()
-                        check(release.await(10, TimeUnit.SECONDS))
-                        AIPlayerRND()
-                    }
-                })
+                blockingCatalog(entered, release)
             }
         }
         val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
@@ -196,7 +191,7 @@ class TournamentTabTest {
         onFxThread { incompatible.openTournament(folder) }.get(10, TimeUnit.SECONDS)
         onFxThread {
             assertThat(incompatible.control<Label>("problems").text).contains("First", "Second", "Restore", "new tournament")
-            assertThat(incompatible.control<Label>("progress").text).contains("1 / 6")
+            assertThat(incompatible.control<Label>("progress").text).contains("1 / 6", "104858880 bytes")
             assertThat(incompatible.control<Button>("resume").isDisabled).isTrue()
         }
     }
@@ -206,13 +201,7 @@ class TournamentTabTest {
         var accept = false
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val catalog = EntrantCatalog(listOf("A", "B").map {
-            Entrant(EntrantIdentity(it, "1", "default"), it) {
-                entered.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-                AIPlayerRND()
-            }
-        })
+        val catalog = blockingCatalog(entered, release)
         val tab = onFxThread { TournamentTab(confirmClose = { accept }) { catalog } }
         val folder = onFxThread { tab.newTournament(parent) }.get(10, TimeUnit.SECONDS)
         val run = tab.startOneDeal(1)
@@ -287,6 +276,15 @@ class TournamentTabTest {
             assertThat(tab.control<Label>("progress").text).contains("Active 0")
         }
     }
+
+    private fun blockingCatalog(entered: CountDownLatch, release: CountDownLatch) =
+        EntrantCatalog(listOf("First", "Second").map {
+            Entrant(EntrantIdentity(it, "1", "default"), it) {
+                entered.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                AIPlayerRND()
+            }
+        })
 
     private fun TournamentTab.startOneDeal(workers: Int) = onFxThread {
         control<CheckBox>("entrant0").fire()

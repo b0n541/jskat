@@ -30,8 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TournamentGameTest extends org.jskat.AbstractJSkatTest {
     private final List<Card> cards = List.of(Card.values());
-    private final Deal deal = new Deal(cards.subList(0, 10), cards.subList(10, 20),
-            cards.subList(20, 30), cards.subList(30, 32));
+    private final Deal deal = Deal.fromDeck(cards);
     private final GameId id = new GameId(1, 0, 1, 1);
     private final JSkatOptions options = JSkatOptions.instance();
 

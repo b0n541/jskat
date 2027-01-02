@@ -28,6 +28,16 @@ public class MLPlayer extends AbstractMLPlayer {
       * @param models models value.
      */
     public MLPlayer(final ResolvedModelSet models) {
+        this(models, false);
+    }
+
+    /** Require every model decision to succeed. */
+    public static MLPlayer forTournament(ResolvedModelSet models) {
+        return new MLPlayer(models, true);
+    }
+
+    private MLPlayer(ResolvedModelSet models, boolean strictInference) {
+        super(strictInference);
         setPlayerName("MLPlayer");
 
         try {
@@ -84,6 +94,7 @@ public class MLPlayer extends AbstractMLPlayer {
             return new GameSearchResult(contract, winProb, expectedValue, gameValue);
 
         } catch (OrtException e) {
+            rejectFallback("Game evaluation inference failed", e);
             logger.error("Game eval inference failed for contract: {}", contract, e);
             return null;
         }

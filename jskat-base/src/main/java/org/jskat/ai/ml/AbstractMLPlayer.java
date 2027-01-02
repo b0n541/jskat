@@ -28,10 +28,18 @@ import java.util.Random;
  */
 public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoCloseable {
 
-    /**
-     * Creates an ML player before its model assets are initialized.
-     */
+    protected final boolean strictInference;
+
     protected AbstractMLPlayer() {
+        this(false);
+    }
+
+    protected AbstractMLPlayer(boolean strictInference) {
+        this.strictInference = strictInference;
+    }
+
+    protected final void rejectFallback(String reason, Exception cause) {
+        if (strictInference) throw new IllegalStateException(reason, cause);
     }
 
     /**
@@ -176,6 +184,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             }
 
         } catch (OrtException e) {
+            rejectFallback("Bidding inference failed", e);
             logger.error("Bidding inference failed, falling back to conservative bid", e);
             mlMaxBidValue = 18;
             mlShouldPickupSkat = true;
@@ -264,6 +273,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
             return cachedDiscard;
         } else {
+            rejectFallback("Discard search failed", null);
             logger.warn("Discard search failed, using fallback");
             CardList sorted = new CardList(currentHand);
             sorted.sort(GameType.GRAND);
@@ -361,6 +371,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             logger.info("   Expected value: {}", result.expectedValue);
             return result.gameContract;
         } else {
+            rejectFallback("Game search failed", null);
             logger.warn("Game search failed, using fallback (Diamonds)");
             return new GameContract(GameType.DIAMONDS);
         }
@@ -430,6 +441,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             }
 
         } catch (Exception e) {
+            rejectFallback("Game announcement search failed", e);
             logger.error("Error during game announcement search", e);
         }
 
@@ -487,9 +499,11 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             }
 
         } catch (Exception e) {
+            rejectFallback("Card play inference failed", e);
             logger.error("Card play transformer error, falling back to random", e);
         }
 
+        rejectFallback("Card play returned no candidate", null);
         logger.warn("Using random fallback for playCard");
         return playable.get(random.nextInt(playable.size()));
     }

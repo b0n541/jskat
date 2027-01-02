@@ -54,8 +54,7 @@ class ComparisonTest {
     @Test
     void allSixSeatingsUseTheSameHandsWithoutReplacingPassedGames() {
         var cards = List.of(Card.values());
-        var deal = new Deal(cards.subList(0, 10), cards.subList(10, 20),
-                cards.subList(20, 30), cards.subList(30, 32));
+        var deal = Deal.fromDeck(cards);
         var hands = List.of(deal.forehand(), deal.middlehand(), deal.rearhand());
         var players = new ArrayList<PassingPlayer>();
         var entrants = List.of(entrant("A", players), entrant("B", players));
