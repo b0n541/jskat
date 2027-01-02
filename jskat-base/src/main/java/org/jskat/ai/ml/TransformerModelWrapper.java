@@ -2,9 +2,12 @@ package org.jskat.ai.ml;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
+import com.google.common.cache.Cache;
 
 import java.io.IOException;
 import java.nio.LongBuffer;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,6 +37,10 @@ public class TransformerModelWrapper extends AbstractONNXWrapper {
      * Maximum cards in the current trick represented by the input.
      */
     public static final int MAX_TRICK = 2;
+    private static final int CARD_COUNT = 32;
+    private final Cache<Evaluation, float[]> predictions;
+
+    record Evaluation(OrtSession model, LongBuffer inputs) {}
 
     /**
      * Creates a transformer model wrapper.
@@ -44,6 +51,8 @@ public class TransformerModelWrapper extends AbstractONNXWrapper {
      */
     public TransformerModelWrapper(String modelPath) throws OrtException, IOException {
         super(modelPath, "Card Play Transformer");
+        var cache = OnnxSessionCache.current();
+        predictions = cache == null ? null : cache.cardPlayPredictions;
     }
 
     /**
@@ -86,14 +95,31 @@ public class TransformerModelWrapper extends AbstractONNXWrapper {
         if (ouvertHand.length != MAX_OUVERT) {
             throw new IllegalArgumentException("Ouvert hand must be padded to " + MAX_OUVERT + " cards");
         }
-        if (history.length != MAX_HISTORY || (history.length > 0 && history[0].length != 2)) {
+        if (history.length != MAX_HISTORY || Arrays.stream(history).anyMatch(row -> row == null || row.length != 2)) {
             throw new IllegalArgumentException("History must be " + MAX_HISTORY + " x 2");
         }
-        if (trick.length != MAX_TRICK || (trick.length > 0 && trick[0].length != 2)) {
+        if (trick.length != MAX_TRICK || Arrays.stream(trick).anyMatch(row -> row == null || row.length != 2)) {
             throw new IllegalArgumentException("Trick must be " + MAX_TRICK + " x 2");
         }
-        if (legalMask.length != 32) {
+        if (legalMask.length != CARD_COUNT) {
             throw new IllegalArgumentException("Legal mask must be length 32");
+        }
+
+        Evaluation key = null;
+        if (predictions != null) {
+            // Fixed shapes make the flattened inputs unambiguous. The key owns its buffer.
+            int scalars = 7;
+            var input = LongBuffer.allocate(scalars + MAX_HAND + MAX_OUVERT + 2 * (MAX_HISTORY + MAX_TRICK) + CARD_COUNT);
+            input.put(gameTypeIdx).put(declarerIdx).put(isOuvert).put(handLen).put(ouvertHandLen)
+                    .put(historyLen).put(trickLen).put(hand).put(ouvertHand);
+            for (var play : history) input.put(play);
+            for (var play : trick) input.put(play);
+            for (boolean legal : legalMask) input.put(legal ? 1 : 0);
+            key = new Evaluation(session, input.flip().asReadOnlyBuffer());
+            var cached = predictions.getIfPresent(key);
+            if (cached != null) {
+                return cached.clone();
+            }
         }
 
         Map<String, OnnxTensor> inputs = new HashMap<>();
@@ -152,6 +178,9 @@ public class TransformerModelWrapper extends AbstractONNXWrapper {
             try (var results = session.run(inputs)) {
                 // Extract logits [1, 32] -> [32]
                 float[][] logits = (float[][]) results.get("logits").get().getValue();
+                if (key != null) {
+                    predictions.put(key, logits[0].clone());
+                }
                 return logits[0];
             }
 

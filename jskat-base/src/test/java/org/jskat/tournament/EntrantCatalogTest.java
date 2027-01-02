@@ -113,7 +113,7 @@ class EntrantCatalogTest {
     }
 
     @Test
-    void freshPlayersBorrowLiveSessionsOnlyFromTheirOwnWorker(@TempDir Path directory) throws Exception {
+    void freshPlayersBorrowLiveSessionsAcrossWorkers(@TempDir Path directory) throws Exception {
         var models = incompatibleModels(directory);
         class BiddingModel extends ONNXModelWrapper {
             BiddingModel() throws IOException, OrtException {
@@ -130,19 +130,18 @@ class EntrantCatalogTest {
             }
         };
         OrtSession firstSession;
-        OrtSession otherSession;
         try (var sessions = new TournamentModelSessions();
              var firstWorker = Executors.newSingleThreadExecutor(sessions);
              var otherWorker = Executors.newSingleThreadExecutor(sessions)) {
-            firstSession = firstWorker.submit(createSeats).get();
-            otherSession = otherWorker.submit(createSeats).get();
-            assertThat(otherSession).isNotSameAs(firstSession);
+            var first = firstWorker.submit(createSeats);
+            var other = otherWorker.submit(createSeats);
+            firstSession = first.get();
+            assertThat(other.get()).isSameAs(firstSession);
             Files.delete(models.biddingDense());
             assertThat(firstWorker.submit(createSeats).get()).isSameAs(firstSession);
             assertThat(firstSession.getInputInfo()).isNotEmpty();
         }
         assertThatIllegalStateException().isThrownBy(firstSession::getInputInfo);
-        assertThatIllegalStateException().isThrownBy(otherSession::getInputInfo);
     }
 
     private static ResolvedModelSet incompatibleModels(Path directory) throws IOException {

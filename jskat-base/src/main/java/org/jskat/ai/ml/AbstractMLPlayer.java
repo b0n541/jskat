@@ -97,7 +97,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             this.biddingDenseModel = new ONNXModelWrapper(models.biddingDense().toString(),
                     ONNXModelWrapper.ModelType.BIDDING_DENSE);
             this.cardPlayTransformerModel = new TransformerModelWrapper(models.cardPlayTransformer().toString());
-            logger.info("Card play transformer loaded");
+            logger.debug("Card play transformer loaded");
         } catch (OrtException | IOException e) {
             logger.error("Failed to load ML models", e);
             throw new RuntimeException("Cannot initialize ML player without models", e);
@@ -210,10 +210,10 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
         }
 
         if (nextBidValue <= mlMaxBidValue) {
-            logger.info("BIDDING: {} (max: {})", nextBidValue, mlMaxBidValue);
+            logger.debug("BIDDING: {} (max: {})", nextBidValue, mlMaxBidValue);
             return nextBidValue;
         } else {
-            logger.info("PASSING at {} (max: {})", nextBidValue, mlMaxBidValue);
+            logger.debug("PASSING at {} (max: {})", nextBidValue, mlMaxBidValue);
             return 0;
         }
     }
@@ -227,9 +227,9 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
         boolean hold = currBidValue <= mlMaxBidValue;
         if (hold) {
-            logger.info("HOLDING bid {} (max: {})", currBidValue, mlMaxBidValue);
+            logger.debug("HOLDING bid {} (max: {})", currBidValue, mlMaxBidValue);
         } else {
-            logger.info("NOT HOLDING bid {} (max: {})", currBidValue, mlMaxBidValue);
+            logger.debug("NOT HOLDING bid {} (max: {})", currBidValue, mlMaxBidValue);
         }
         return hold;
     }
@@ -295,9 +295,9 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
         List<Card> cards = new ArrayList<>();
         currentHand.forEach(cards::add);
-        int totalSearches = 0;
         int topResultsToLog = 5;
-        List<DiscardSearchResult> topResults = new ArrayList<>();
+        boolean logSearch = logger.isDebugEnabled();
+        List<DiscardSearchResult> topResults = logSearch ? new ArrayList<>() : List.of();
 
         for (int i = 0; i < cards.size(); i++) {
             for (int j = i + 1; j < cards.size(); j++) {
@@ -317,10 +317,12 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
                 if (gameResult != null) {
                     DiscardSearchResult result = new DiscardSearchResult(discardPair, gameResult.gameContract, gameResult.expectedValue, gameResult.winProbability, gameResult.gameValue);
 
-                    topResults.add(result);
-                    topResults.sort((a, b) -> Double.compare(b.expectedValue, a.expectedValue));
-                    if (topResults.size() > topResultsToLog) {
-                        topResults.remove(topResults.size() - 1);
+                    if (logSearch) {
+                        topResults.add(result);
+                        topResults.sort((a, b) -> Double.compare(b.expectedValue, a.expectedValue));
+                        if (topResults.size() > topResultsToLog) {
+                            topResults.remove(topResults.size() - 1);
+                        }
                     }
 
                     if (gameResult.expectedValue > bestEV) {
@@ -328,12 +330,10 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
                         best = result;
                     }
                 }
-
-                totalSearches++;
             }
         }
 
-        logger.info("Evaluated {} discard combinations", totalSearches);
+        logger.debug("Evaluated {} discard combinations", cards.size() * (cards.size() - 1) / 2);
 
         logger.debug("Top {} discard options:", topResultsToLog);
         for (int i = 0; i < topResults.size(); i++) {
@@ -472,10 +472,12 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
             candidates.sort((a, b) -> Float.compare(b.prob, a.prob));
 
-            logger.debug("=== CARD PLAY TRANSFORMER INFERENCE ===");
-            for (int i = 0; i < Math.min(5, candidates.size()); i++) {
-                CardCandidate cand = candidates.get(i);
-                logger.debug("  {}. {} - Prob: {}%", i + 1, cand.card, String.format("%.2f", cand.prob * 100));
+            if (logger.isDebugEnabled()) {
+                logger.debug("=== CARD PLAY TRANSFORMER INFERENCE ===");
+                for (int i = 0; i < Math.min(5, candidates.size()); i++) {
+                    CardCandidate cand = candidates.get(i);
+                    logger.debug("  {}. {} - Prob: {}%", i + 1, cand.card, String.format("%.2f", cand.prob * 100));
+                }
             }
 
             if (!candidates.isEmpty()) {

@@ -87,17 +87,18 @@ public final class TournamentCoordinator {
 
     public TournamentSnapshot resume(Path folder, int workers, Consumer<TournamentSnapshot> progress) throws IOException {
         begin();
-        try (var file = ResultsFile.open(folder, READ, WRITE)) {
+        try (var sessions = new TournamentModelSessions();
+             var file = ResultsFile.open(folder, READ, WRITE)) {
             var record = TournamentRecord.read(folder);
             TournamentWorkload.preview(record.entrants(), record.dealCount(), workers);
-            var problems = compatibility(record);
+            var problems = sessions.call(() -> compatibility(record));
             var results = TournamentResults.read(record, file.channel, folder, problems);
             if (!problems.isEmpty()) throw new IllegalArgumentException(String.join("\n", problems));
             var snapshot = results.snapshot();
             long required = TournamentWorkload.resumeBytes(snapshot.totalGames() - snapshot.savedGames());
             TournamentWorkload.checkSpace(folder, required, disk.availableBytes(folder));
             file.channel.truncate(file.channel.position());
-            return play(record, results, catalog.resolve(record.entrants()), workers, folder, file.channel, progress);
+            return play(record, results, catalog.resolve(record.entrants()), workers, folder, file.channel, progress, sessions);
         } finally {
             reset();
         }
@@ -112,18 +113,19 @@ public final class TournamentCoordinator {
     public TournamentSnapshot start(Path folder, List<EntrantIdentity> selection, int deals, int workers,
                                     Consumer<TournamentSnapshot> progress) throws IOException {
         begin();
-        try {
-            return create(folder, selection, deals, workers, progress);
+        try (var sessions = new TournamentModelSessions()) {
+            return create(folder, selection, deals, workers, progress, sessions);
         } finally {
             reset();
         }
     }
 
     private TournamentSnapshot create(Path folder, List<EntrantIdentity> selection, int deals, int workers,
-                                     Consumer<TournamentSnapshot> progress) throws IOException {
+                                     Consumer<TournamentSnapshot> progress, TournamentModelSessions sessions)
+            throws IOException {
         var ids = List.copyOf(selection);
         var workload = TournamentWorkload.preview(ids, deals, workers);
-        verify(ids);
+        verify(ids, sessions);
         workload.checkStartSpace(folder);
         Files.createDirectories(folder);
         try (var files = Files.list(folder)) {
@@ -132,20 +134,20 @@ public final class TournamentCoordinator {
             }
         }
         try (var file = ResultsFile.open(folder, CREATE_NEW, WRITE)) {
-            verify(ids);
+            verify(ids, sessions);
             workload.checkStartSpace(folder);
             var entrants = catalog.resolve(ids);
             var record = TournamentRecord.create(folder, ids, deals, workers, generator, presets.getFirst());
-            return play(record, new TournamentResults(record), entrants, workers, folder, file.channel, progress);
+            return play(record, new TournamentResults(record), entrants, workers, folder, file.channel, progress, sessions);
         }
     }
 
     private TournamentSnapshot play(TournamentRecord record, TournamentResults results, List<Entrant> entrants,
                                     int workers, Path folder, FileChannel channel,
-                                    Consumer<TournamentSnapshot> progress) throws IOException {
+                                    Consumer<TournamentSnapshot> progress, TournamentModelSessions sessions)
+            throws IOException {
         var runner = presets.stream().filter(preset -> preset.matches(record)).findFirst().orElseThrow().runner();
-        try (var sessions = new TournamentModelSessions();
-             var pool = Executors.newFixedThreadPool(workers, sessions)) {
+        try (var pool = Executors.newFixedThreadPool(workers, sessions)) {
             var completed = new ExecutorCompletionService<GameAttempt>(pool, events);
             var problems = new ArrayList<String>();
             var next = GameId.FIRST;
@@ -205,8 +207,8 @@ public final class TournamentCoordinator {
         return problems;
     }
 
-    private void verify(List<EntrantIdentity> ids) {
-        var problems = catalog.verify(ids);
+    private void verify(List<EntrantIdentity> ids, TournamentModelSessions sessions) {
+        var problems = sessions.call(() -> catalog.verify(ids));
         if (!problems.isEmpty()) throw new IllegalArgumentException(String.join("\n", problems));
     }
 

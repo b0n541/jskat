@@ -2,9 +2,13 @@ package org.jskat.ai.ml;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
+import com.google.common.cache.Cache;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -31,6 +35,11 @@ public class CardSetEvaluatorWrapper extends AbstractONNXWrapper {
     private static final int MAX_HAND = 10;
     private static final int MAX_SKAT = 2;
     private static final int CARD_PAD_IDX = MLConstants.PAD_INDEX;
+    private final Cache<Evaluation, Float> predictions;
+
+    /** Mirrored seatings can evaluate the same hand, discard, contract and bid. */
+    record Evaluation(OrtSession model, List<Integer> hand, List<Integer> skat, int skatLen,
+                      int gameType, int position, boolean isHand, int bid) {}
 
     /**
      * Creates a CardSetEvaluator wrapper.
@@ -41,6 +50,8 @@ public class CardSetEvaluatorWrapper extends AbstractONNXWrapper {
      */
     public CardSetEvaluatorWrapper(String modelPath) throws OrtException, IOException {
         super(modelPath, "CardSetEvaluator");
+        var cache = OnnxSessionCache.current();
+        predictions = cache == null ? null : cache.cardSetPredictions;
     }
 
     /**
@@ -64,6 +75,24 @@ public class CardSetEvaluatorWrapper extends AbstractONNXWrapper {
             throw new IllegalArgumentException("Expected " + MAX_HAND + " hand cards, got " + handCardIndices.length);
         }
 
+        if (predictions == null) {
+            return infer(handCardIndices, skatCardIndices, skatLen, gameTypeIdx, positionIdx, isHand, bidValue);
+        }
+
+        var key = new Evaluation(session, Arrays.stream(handCardIndices).boxed().toList(),
+                Arrays.stream(skatCardIndices).limit(MAX_SKAT).boxed().toList(),
+                skatLen, gameTypeIdx, positionIdx, isHand, bidValue);
+        var cached = predictions.getIfPresent(key);
+        if (cached != null) {
+            return cached;
+        }
+        float prediction = infer(handCardIndices, skatCardIndices, skatLen, gameTypeIdx, positionIdx, isHand, bidValue);
+        predictions.put(key, prediction);
+        return prediction;
+    }
+
+    private float infer(int[] handCardIndices, int[] skatCardIndices, int skatLen, int gameTypeIdx,
+                        int positionIdx, boolean isHand, int bidValue) throws OrtException {
         // Prepare tensors (batch size 1)
         long[][] handCards = new long[1][MAX_HAND];
         for (int i = 0; i < MAX_HAND; i++) {

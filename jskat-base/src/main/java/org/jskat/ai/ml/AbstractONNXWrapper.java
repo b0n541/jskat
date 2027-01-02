@@ -9,7 +9,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 
 /**
  * Base class for ONNX model wrappers providing common model loading and lifecycle management.
@@ -40,21 +39,13 @@ public abstract class AbstractONNXWrapper implements AutoCloseable {
         this.env = OrtEnvironment.getEnvironment();
 
         Path path = Path.of(modelPath).toAbsolutePath().normalize();
-        Map<Path, OrtSession> sessions = OnnxSessionCache.currentSessions();
-        ownsSession = sessions == null;
-        if (ownsSession) {
-            session = load(path, modelName);
-        } else {
-            var cached = sessions.get(path);
-            if (cached == null) {
-                cached = load(path, modelName);
-                sessions.put(path, cached);
-            }
-            session = cached;
-        }
+        var cache = OnnxSessionCache.current();
+        ownsSession = cache == null;
+        session = ownsSession ? load(env, path, modelName, false) : cache.session(env, path, modelName);
     }
 
-    private OrtSession load(Path path, String modelName) throws OrtException, IOException {
+    static OrtSession load(OrtEnvironment env, Path path, String modelName, boolean tournament)
+            throws OrtException, IOException {
         if (!Files.exists(path)) {
             throw new IOException(String.format(
                     "%s model not found: %s\n" +
@@ -67,6 +58,11 @@ public abstract class AbstractONNXWrapper implements AutoCloseable {
 
         logger.info("Loading {} from {}", modelName, path);
         try (var options = new OrtSession.SessionOptions()) {
+            if (tournament) {
+                // Tournament workers already provide parallelism across games.
+                options.setIntraOpNumThreads(1);
+                options.setInterOpNumThreads(1);
+            }
             var loaded = env.createSession(path.toString(), options);
             logger.info("{} loaded successfully", modelName);
             return loaded;

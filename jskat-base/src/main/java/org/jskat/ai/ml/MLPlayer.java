@@ -39,7 +39,7 @@ public class MLPlayer extends AbstractMLPlayer {
             initializeSharedModels(models);
             this.gameEvalDenseModel = new ONNXModelWrapper(models.gameEvalDense().toString(),
                     ONNXModelWrapper.ModelType.GAME_EVAL_DENSE);
-            logger.info("MLPlayer initialized successfully");
+            logger.debug("MLPlayer initialized successfully");
         } catch (OrtException | IOException e) {
             close();
             logger.error("Failed to load game evaluation dense model", e);

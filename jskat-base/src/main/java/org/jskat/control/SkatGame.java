@@ -124,7 +124,7 @@ public class SkatGame {
         // FIXME jan 11.07.2013: this method is too long, break it down to smaller
         // methods or implement it in another way
         do {
-            log.info("Game state: " + data.getGameState());
+            log.debug("Game state: {}", data.getGameState());
 
             switch (data.getGameState()) {
                 case GAME_START:
@@ -236,10 +236,12 @@ public class SkatGame {
 
         } while (data.getGameState() != GameState.GAME_OVER);
 
-        log.debug(data.getGameState().name());
-        log.debug("Game moves:");
-        for (final SkatGameEvent event : data.getGameMoves()) {
-            log.debug(event.toString());
+        if (log.isDebugEnabled()) {
+            log.debug("{}", data.getGameState());
+            log.debug("Game moves:");
+            for (final SkatGameEvent event : data.getGameMoves()) {
+                log.debug("{}", event);
+            }
         }
 
         return getGameResult();
@@ -830,7 +832,7 @@ public class SkatGame {
                 }
             }
 
-            log.debug(playedCard + " " + data);
+            log.debug("{} {}", playedCard, data);
 
             if (isCardSchwarzPlay(skatPlayer, currPlayer, firstTrickCard, playedCard)) {
                 if (skatPlayer.isHumanPlayer()) {
@@ -920,9 +922,10 @@ public class SkatGame {
 
         boolean result = false;
 
-        log.info("Player {} has card: player cards: {} card to check: {}", player, data.getPlayerCards(player), card);
+        var hand = data.getPlayerCards(player);
+        log.debug("Player {} has card: player cards: {} card to check: {}", player, hand, card);
 
-        for (final Card handCard : data.getPlayerCards(player)) {
+        for (final Card handCard : hand) {
 
             if (handCard.equals(card)) {
 

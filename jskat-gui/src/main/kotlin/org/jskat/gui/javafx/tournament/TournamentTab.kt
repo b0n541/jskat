@@ -201,7 +201,7 @@ class TournamentTab(
             showMonitor()
             render(snapshot)
         }
-        val timer = Timeline(KeyFrame(Duration.seconds(1.0), { updates.tick() })).apply {
+        val timer = Timeline(KeyFrame(Duration.millis(200.0), { updates.tick() })).apply {
             cycleCount = Animation.INDEFINITE
             play()
         }

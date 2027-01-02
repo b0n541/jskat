@@ -71,7 +71,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
         if (models.biddingTransformer() != null) {
             try {
                 this.biddingTransformerModel = new PreSkatTransformerWrapper(models.biddingTransformer().toString());
-                logger.info("Bidding transformer loaded - using attention-based bidding");
+                logger.debug("Bidding transformer loaded - using attention-based bidding");
             } catch (OrtException | IOException e) {
                 inferencePolicy.rejectFallback("Cannot load bidding_transformer.onnx", e);
                 logger.warn("Bidding transformer could not be loaded, falling back to dense bidding model");
@@ -79,7 +79,7 @@ public class MLPlayerPro extends AbstractMLPlayer {
             }
         }
 
-        logger.info("MLPlayerPro initialized (biddingTransformer={})", biddingTransformerModel != null);
+        logger.debug("MLPlayerPro initialized (biddingTransformer={})", biddingTransformerModel != null);
     }
 
     @Override
