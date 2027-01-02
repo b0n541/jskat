@@ -7,7 +7,7 @@ import java.util.Optional;
 
 /** Six seatings of one pair on the same deal. A denotes the first entrant, B the second. */
 public final class Comparison {
-    public static final double INITIAL_RATING = 1500;
+    public static final double INITIAL_RATING = 1000;
     private static final List<String> SEATINGS = List.of("AAB", "ABA", "BAA", "ABB", "BAB", "BBA");
 
     static final int SEATING_COUNT = SEATINGS.size();

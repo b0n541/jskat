@@ -20,22 +20,22 @@ class ComparisonTest {
 
         assertEquals(-46, result.firstPoints());
         assertEquals(40, result.secondPoints());
-        assertEquals(1492, result.firstRating());
-        assertEquals(1508, result.secondRating());
+        assertEquals(992, result.firstRating());
+        assertEquals(1008, result.secondRating());
     }
 
     @Test
     void bothDefendingCopiesScoreButTheWinningMarginDoesNotAffectElo() {
         var outcomes = List.of(new GameOutcome(2, -36), PASS, PASS, PASS, PASS, PASS);
-        var win = Comparison.rate(1500, 1500, outcomes).orElseThrow();
-        assertEquals(new Comparison.Result(80, -86, 1508, 1492), win);
+        var win = Comparison.rate(1000, 1000, outcomes).orElseThrow();
+        assertEquals(new Comparison.Result(80, -86, 1008, 992), win);
     }
 
     @Test
     void equalDeclarerWinsDrawTheComparison() {
         var outcomes = List.of(new GameOutcome(0, 18), PASS, PASS, PASS, PASS, new GameOutcome(1, 18));
-        var draw = Comparison.rate(1500, 1500, outcomes).orElseThrow();
-        assertEquals(new Comparison.Result(68, 68, 1500, 1500), draw);
+        var draw = Comparison.rate(1000, 1000, outcomes).orElseThrow();
+        assertEquals(new Comparison.Result(68, 68, 1000, 1000), draw);
     }
 
     @Test

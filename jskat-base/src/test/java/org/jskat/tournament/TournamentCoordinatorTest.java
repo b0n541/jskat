@@ -160,7 +160,7 @@ class TournamentCoordinatorTest {
         assertEquals(missing, paused.firstMissing());
         assertTrue(paused.problems().getFirst().contains(missing.toString()));
         assertTrue(paused.problems().getFirst().contains("failed bid"));
-        assertTrue(paused.standings().stream().allMatch(row -> row.rating() == 1500));
+        assertTrue(paused.standings().stream().allMatch(row -> row.rating() == 1000));
         var lines = Files.readAllLines(folder.resolve("results.jsonl"));
         assertEquals(5, lines.stream().filter(line -> line.contains("\"second\":1")).count());
         assertEquals(6, lines.stream().filter(line -> line.contains("\"second\":2")).count());
@@ -186,9 +186,9 @@ class TournamentCoordinatorTest {
         assertEquals(3, completed.ratedComparisons());
         assertEquals(TournamentSnapshot.State.COMPLETED, completed.state());
         assertEquals(coordinator.start(folder.resolve("serial"), ids, 1, 1), completed);
-        assertEquals(1507.816, completed.standings().get(0).rating(), 0.0005);
-        assertEquals(1484.188, completed.standings().get(1).rating(), 0.0005);
-        assertEquals(1507.996, completed.standings().get(2).rating(), 0.0005);
+        assertEquals(1007.816, completed.standings().get(0).rating(), 0.0005);
+        assertEquals(984.188, completed.standings().get(1).rating(), 0.0005);
+        assertEquals(1007.996, completed.standings().get(2).rating(), 0.0005);
     }
 
     @Test
@@ -224,7 +224,7 @@ class TournamentCoordinatorTest {
         assertEquals(17, gap.savedGames());
         assertEquals(new GameId(1, 0, 1, 1), gap.firstMissing());
         assertEquals(0, gap.ratedComparisons());
-        assertTrue(gap.standings().stream().allMatch(row -> row.rating() == 1500));
+        assertTrue(gap.standings().stream().allMatch(row -> row.rating() == 1000));
         assertEquals(completed, updates.getLast());
         assertEquals(0, completed.activeGames());
         assertNull(completed.firstMissing());
@@ -284,7 +284,7 @@ class TournamentCoordinatorTest {
         assertEquals(36, completed.savedGames());
         assertEquals(6, completed.ratedComparisons());
         for (var standing : completed.standings()) {
-            assertEquals(1500, standing.rating());
+            assertEquals(1000, standing.rating());
             assertEquals(4, standing.draws());
         }
 
@@ -328,9 +328,9 @@ class TournamentCoordinatorTest {
         assertEquals(TournamentSnapshot.State.PAUSED, partial.state());
         assertEquals(7, partial.savedGames());
         assertEquals(1, partial.ratedComparisons());
-        assertEquals(new TournamentSnapshot.Standing(ids.get(0), 1508, 1, 0, 0), partial.standings().get(0));
-        assertEquals(new TournamentSnapshot.Standing(ids.get(1), 1492, 0, 0, 1), partial.standings().get(1));
-        assertEquals(new TournamentSnapshot.Standing(ids.get(2), 1500, 0, 0, 0), partial.standings().get(2));
+        assertEquals(new TournamentSnapshot.Standing(ids.get(0), 1008, 1, 0, 0), partial.standings().get(0));
+        assertEquals(new TournamentSnapshot.Standing(ids.get(1), 992, 0, 0, 1), partial.standings().get(1));
+        assertEquals(new TournamentSnapshot.Standing(ids.get(2), 1000, 0, 0, 0), partial.standings().get(2));
     }
 
     @Test
