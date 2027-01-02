@@ -111,7 +111,8 @@ class TournamentTabTest {
         }.get(15, TimeUnit.SECONDS)
         assertThat(completed.savedGames()).isEqualTo(6)
         onFxThread {
-            assertThat(tab.control<Label>("progress").text).contains("6 / 6", "1 / 1").doesNotContain("bytes")
+            assertThat(tab.control<Label>("progress").text).contains("6 / 6", "1 / 1")
+                .doesNotContain("bytes", "Elapsed", "games/s", "ETA")
             assertThat(tab.control<Label>("standings").text).contains("Final")
             assertThat(tab.control<Button>("resume").isDisabled).isTrue()
             assertThat(tab.control<Button>("pause").isDisabled).isTrue()
@@ -175,6 +176,8 @@ class TournamentTabTest {
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue()
             assertThat(displayed.await(10, TimeUnit.SECONDS)).isTrue()
             onFxThread {
+                assertThat(tab.control<Label>("progress").text)
+                    .contains("RUNNING", "Elapsed", "${"%.2f".format(0.0)} games/s", "ETA —")
                 tab.control<Button>("pause").fire()
                 assertThat(tab.isClosable).isTrue()
                 Event.fireEvent(tab, Event(Tab.TAB_CLOSE_REQUEST_EVENT))

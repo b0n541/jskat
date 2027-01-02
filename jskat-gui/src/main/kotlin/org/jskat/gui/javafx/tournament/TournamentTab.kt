@@ -17,6 +17,10 @@ import org.jskat.tournament.*
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.ceil
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 
 class TournamentTab(
     private val confirmClose: () -> Boolean = {
@@ -197,16 +201,26 @@ class TournamentTab(
         val limit = workers.text.toInt()
         pause.isDisable = false
         coordinator = coordinatorFactory(choices)
+        val startedAt = System.nanoTime()
+        val initiallySaved = AtomicReference<Int>()
+        var runningSnapshot: TournamentSnapshot? = null
         val updates = TournamentUpdates { snapshot ->
+            runningSnapshot = snapshot.takeIf { it.state() == TournamentSnapshot.State.RUNNING }
             showMonitor()
-            render(snapshot)
+            render(snapshot, runningSnapshot?.let { timing(it, startedAt, initiallySaved.get()) }.orEmpty())
         }
-        val timer = Timeline(KeyFrame(Duration.millis(200.0), { updates.tick() })).apply {
+        val timer = Timeline(KeyFrame(Duration.millis(200.0), {
+            updates.tick()
+            runningSnapshot?.let { renderProgress(it, timing(it, startedAt, initiallySaved.get())) }
+        })).apply {
             cycleCount = Animation.INDEFINITE
             play()
         }
         running = background("Preparing tournament…", {
-            run(limit, updates::publish)
+            run(limit) { snapshot ->
+                if (initiallySaved.get() == null) initiallySaved.set(snapshot.savedGames())
+                updates.publish(snapshot)
+            }
         }) { snapshot ->
             resumable = snapshot.state() == TournamentSnapshot.State.PAUSED
             showMonitor()
@@ -245,20 +259,35 @@ class TournamentTab(
         coordinator.pause()
     }
 
-    private fun render(snapshot: TournamentSnapshot) {
+    private fun timing(snapshot: TournamentSnapshot, startedAt: Long, initiallySaved: Int): String {
+        val elapsed = (System.nanoTime() - startedAt).nanoseconds
+        val completed = snapshot.savedGames() - initiallySaved
+        val rate = if (elapsed.isPositive()) completed / (elapsed / 1.seconds) else 0.0
+        val remaining = snapshot.totalGames() - snapshot.savedGames()
+        val estimate = if (rate > 0) ceil(remaining / rate).toLong().seconds.toString() else "—"
+        return " · Elapsed ${elapsed.inWholeSeconds.seconds} · ${"%.2f".format(rate)} games/s · ETA $estimate"
+    }
+
+    private fun renderProgress(snapshot: TournamentSnapshot, timing: String) {
         val rows = snapshot.standings()
         val missing = snapshot.firstMissing()?.let { id ->
             val a = rows[id.first()].entrant().description()
             val b = rows[id.second()].entrant().description()
             "\nFirst missing: deal ${id.deal()}, $a vs $b, seating ${id.seating()}"
         }.orEmpty()
-        if (snapshot.state() != TournamentSnapshot.State.RUNNING) pause.isDisable = true
         val storage = if (snapshot.state() == TournamentSnapshot.State.PAUSED) {
             val remaining = snapshot.totalGames() - snapshot.savedGames()
             "\nSpace required to resume: ${TournamentWorkload.resumeBytes(remaining.toLong())} bytes"
         } else ""
         progress.text = "${snapshot.state()} · Saved games ${snapshot.savedGames()} / ${snapshot.totalGames()}" +
-            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}$missing$storage"
+            " · Active ${snapshot.activeGames()} · Rated comparisons ${snapshot.ratedComparisons()} / ${snapshot.totalComparisons()}" +
+            "$timing$missing$storage"
+    }
+
+    private fun render(snapshot: TournamentSnapshot, timing: String = "") {
+        if (snapshot.state() != TournamentSnapshot.State.RUNNING) pause.isDisable = true
+        renderProgress(snapshot, timing)
+        val rows = snapshot.standings()
         val status = if (snapshot.state() == TournamentSnapshot.State.COMPLETED) "Final" else "Provisional"
         standings.text = rows.sortedByDescending { it.rating() }.joinToString("\n", "$status Elo · Wins / Draws / Losses\n") {
             "${it.entrant().description()}    ${"%.3f".format(it.rating())}    ${it.wins()} / ${it.draws()} / ${it.losses()}"
