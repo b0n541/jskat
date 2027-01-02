@@ -35,6 +35,43 @@ class TournamentCoordinatorTest {
     private final List<EntrantIdentity> ids = catalog.entries().stream().map(Entrant::identity).toList();
 
     @Test
+    void resumeDispatchesTheOldestMissingGamesWhileLaterDealsCanFinishFirst() throws IOException {
+        var coordinator = new TournamentCoordinator(catalog);
+        var completed = coordinator.start(folder, ids.subList(0, 2), 2, 1);
+        var results = folder.resolve("results.jsonl");
+        var lines = Files.readAllLines(results);
+        var partial = new ArrayList<>(lines.subList(0, 5));
+        partial.add(lines.get(6)); // Deal 2, seating 1 was saved before deal 1 finished.
+        Files.write(results, partial);
+
+        var oldest = new GameId(1, 0, 1, 6);
+        var next = new GameId(2, 0, 1, 2);
+        var releaseOldest = new CountDownLatch(1);
+        var firstWorkerStarted = new CountDownLatch(1);
+        var started = Collections.synchronizedList(new ArrayList<GameId>());
+        var preset = new TournamentPreset(TournamentGame.PRESET_ID, TournamentGame.PRESET_VERSION,
+                (id, deal, entrants) -> {
+                    started.add(id);
+                    if (id.equals(oldest)) {
+                        firstWorkerStarted.countDown();
+                        await(releaseOldest);
+                    }
+                    if (id.equals(next)) await(firstWorkerStarted);
+                    return Comparison.play(id, deal, entrants);
+                });
+        var reopened = new TournamentCoordinator(catalog, () -> fail("Must reuse deals"), List.of(preset));
+        var resumed = reopened.resume(folder, 2, snapshot -> {
+            if (snapshot.savedGames() == 7) {
+                releaseOldest.countDown();
+                assertEquals(oldest, snapshot.firstMissing());
+                assertEquals(0, snapshot.ratedComparisons());
+            }
+        });
+        assertTrue(started.subList(0, 2).containsAll(List.of(oldest, next)));
+        assertEquals(completed, resumed);
+    }
+
+    @Test
     void rejectsAmbiguousTournamentMetadataBeforeResume() throws IOException {
         var coordinator = new TournamentCoordinator(catalog);
         coordinator.pause();

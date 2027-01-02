@@ -102,6 +102,12 @@ public final class SkatConstants {
         return multiplier;
     }
 
+    /** Returns the signed loss for an overbid contract. */
+    public static int getOverbidGameValue(GameType gameType, int bid) {
+        int baseValue = getGameBaseValue(gameType, false, false);
+        return -2 * Math.ceilDiv(bid, baseValue) * baseValue;
+    }
+
     /**
      * Returns the game value after the Seeger-Fabian system
      *

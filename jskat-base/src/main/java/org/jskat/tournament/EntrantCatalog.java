@@ -1,5 +1,6 @@
 package org.jskat.tournament;
 
+import org.jskat.ai.ml.InferencePolicy;
 import org.jskat.ai.ml.MLPlayer;
 import org.jskat.ai.ml.MLPlayerPro;
 import org.jskat.ai.ml.ModelManager;
@@ -104,8 +105,8 @@ public final class EntrantCatalog {
         entries.add(new Entrant(new EntrantIdentity("random", "1", "default"), "Random", AIPlayerRND::new));
         entries.add(new Entrant(new EntrantIdentity("algorithm", "1", "default"), "Algorithm", AlgorithmAI::new));
         if (models != null) {
-            entries.add(new Entrant(mlIdentity(models, false), "ML Player", () -> MLPlayer.forTournament(models)));
-            entries.add(new Entrant(mlIdentity(models, true), "ML Player Pro", () -> MLPlayerPro.requiringTransformer(models)));
+            entries.add(new Entrant(mlIdentity(models, false), "ML Player", () -> new MLPlayer(models, InferencePolicy.REQUIRE_MODEL)));
+            entries.add(new Entrant(mlIdentity(models, true), "ML Player Pro", () -> new MLPlayerPro(models, InferencePolicy.REQUIRE_MODEL)));
         }
         return new EntrantCatalog(entries, models, failure);
     }

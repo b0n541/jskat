@@ -74,14 +74,6 @@ public abstract class AbstractSkatRule implements SkatRule {
 
     @Override
     public int calcOverbidGameResult(final SkatGameData gameData) {
-        final int declarerBidValue = gameData.getMaxBidValue();
-        final int gameBaseValue = SkatConstants.getGameBaseValue(gameData.getContract().gameType(), false, false);
-
-        int overbidMultiplier = 0;
-        while (overbidMultiplier * gameBaseValue < declarerBidValue) {
-            overbidMultiplier++;
-        }
-
-        return overbidMultiplier * gameBaseValue * -2;
+        return SkatConstants.getOverbidGameValue(gameData.getContract().gameType(), gameData.getMaxBidValue());
     }
 }

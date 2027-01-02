@@ -1,9 +1,12 @@
 package org.jskat.tournament;
 
 import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
 import org.jskat.ai.ml.AbstractMLPlayer;
+import org.jskat.ai.ml.InferencePolicy;
 import org.jskat.ai.ml.MLPlayer;
 import org.jskat.ai.ml.ModelManager;
+import org.jskat.ai.ml.ONNXModelWrapper;
 import org.jskat.data.GameContract;
 import org.jskat.util.Card;
 import org.jskat.util.CardList;
@@ -19,6 +22,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -105,6 +110,39 @@ class EntrantCatalogTest {
             ordinary.takeCards(cards);
             assertThat(ordinary.bidMore(18)).isEqualTo(18);
         }
+    }
+
+    @Test
+    void freshPlayersBorrowLiveSessionsOnlyFromTheirOwnWorker(@TempDir Path directory) throws Exception {
+        var models = incompatibleModels(directory);
+        class BiddingModel extends ONNXModelWrapper {
+            BiddingModel() throws IOException, OrtException {
+                super(models.biddingDense().toString(), ModelType.BIDDING_DENSE);
+            }
+            OrtSession loadedSession() { return session; }
+        }
+        Callable<OrtSession> createSeats = () -> {
+            try (var first = new MLPlayer(models, InferencePolicy.REQUIRE_MODEL);
+                 var second = new MLPlayer(models, InferencePolicy.REQUIRE_MODEL);
+                 var probe = new BiddingModel()) {
+                assertThat(first).isNotSameAs(second);
+                return probe.loadedSession();
+            }
+        };
+        OrtSession firstSession;
+        OrtSession otherSession;
+        try (var sessions = new TournamentModelSessions();
+             var firstWorker = Executors.newSingleThreadExecutor(sessions);
+             var otherWorker = Executors.newSingleThreadExecutor(sessions)) {
+            firstSession = firstWorker.submit(createSeats).get();
+            otherSession = otherWorker.submit(createSeats).get();
+            assertThat(otherSession).isNotSameAs(firstSession);
+            Files.delete(models.biddingDense());
+            assertThat(firstWorker.submit(createSeats).get()).isSameAs(firstSession);
+            assertThat(firstSession.getInputInfo()).isNotEmpty();
+        }
+        assertThatIllegalStateException().isThrownBy(firstSession::getInputInfo);
+        assertThatIllegalStateException().isThrownBy(otherSession::getInputInfo);
     }
 
     private static ResolvedModelSet incompatibleModels(Path directory) throws IOException {

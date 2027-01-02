@@ -144,7 +144,8 @@ public final class TournamentCoordinator {
                                     int workers, Path folder, FileChannel channel,
                                     Consumer<TournamentSnapshot> progress) throws IOException {
         var runner = presets.stream().filter(preset -> preset.matches(record)).findFirst().orElseThrow().runner();
-        try (var pool = Executors.newFixedThreadPool(workers)) {
+        try (var sessions = new TournamentModelSessions();
+             var pool = Executors.newFixedThreadPool(workers, sessions)) {
             var completed = new ExecutorCompletionService<GameAttempt>(pool, events);
             var problems = new ArrayList<String>();
             var next = GameId.FIRST;

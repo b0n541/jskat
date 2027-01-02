@@ -28,18 +28,14 @@ import java.util.Random;
  */
 public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoCloseable {
 
-    protected final boolean strictInference;
+    protected final InferencePolicy inferencePolicy;
 
     protected AbstractMLPlayer() {
-        this(false);
+        this(InferencePolicy.ALLOW_FALLBACK);
     }
 
-    protected AbstractMLPlayer(boolean strictInference) {
-        this.strictInference = strictInference;
-    }
-
-    protected final void rejectFallback(String reason, Exception cause) {
-        if (strictInference) throw new IllegalStateException(reason, cause);
+    protected AbstractMLPlayer(InferencePolicy inferencePolicy) {
+        this.inferencePolicy = java.util.Objects.requireNonNull(inferencePolicy);
     }
 
     /**
@@ -184,7 +180,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             }
 
         } catch (OrtException e) {
-            rejectFallback("Bidding inference failed", e);
+            inferencePolicy.rejectFallback("Bidding inference failed", e);
             logger.error("Bidding inference failed, falling back to conservative bid", e);
             mlMaxBidValue = 18;
             mlShouldPickupSkat = true;
@@ -273,7 +269,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
 
             return cachedDiscard;
         } else {
-            rejectFallback("Discard search failed", null);
+            inferencePolicy.rejectFallback("Discard search failed", null);
             logger.warn("Discard search failed, using fallback");
             CardList sorted = new CardList(currentHand);
             sorted.sort(GameType.GRAND);
@@ -371,7 +367,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             logger.info("   Expected value: {}", result.expectedValue);
             return result.gameContract;
         } else {
-            rejectFallback("Game search failed", null);
+            inferencePolicy.rejectFallback("Game search failed", null);
             logger.warn("Game search failed, using fallback (Diamonds)");
             return new GameContract(GameType.DIAMONDS);
         }
@@ -406,14 +402,21 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
                 }
             }
 
-            // If every estimate falls short of the bid, play the lowest-valued
-            // declaration. Keep the actual bid as the model input when ranking discards.
-            var values = contracts.stream()
-                    .mapToInt(contract -> calculateGameValue(contract, matadorHand)).summaryStatistics();
-            boolean overbid = strictInference && values.getMax() < bidConstraint;
+            boolean overbid = contracts.stream()
+                    .noneMatch(contract -> calculateGameValue(contract, matadorHand) >= bidConstraint);
+            // Once every candidate falls short, prefer the smallest overbid loss.
+            // Keep the actual bid as the model input when ranking equally costly choices.
+            int bestOverbidValue = overbid ? contracts.stream()
+                    .mapToInt(contract -> SkatConstants.getOverbidGameValue(contract.gameType(), bidConstraint))
+                    .max().orElseThrow() : 0;
             for (var contract : contracts) {
-                int value = calculateGameValue(contract, matadorHand);
-                if (overbid ? value != values.getMin() : value < bidConstraint) continue;
+                if (overbid) {
+                    if (SkatConstants.getOverbidGameValue(contract.gameType(), bidConstraint) != bestOverbidValue) {
+                        continue;
+                    }
+                } else if (calculateGameValue(contract, matadorHand) < bidConstraint) {
+                    continue;
+                }
                 var result = evaluateGameContract(playingHand, matadorHand, position, contract,
                         isHandGame, bidConstraint, skatCards);
                 if (result != null && result.expectedValue > bestEV) {
@@ -422,7 +425,7 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
                 }
             }
         } catch (Exception e) {
-            rejectFallback("Game announcement search failed", e);
+            inferencePolicy.rejectFallback("Game announcement search failed", e);
             logger.error("Error during game announcement search", e);
         }
 
@@ -480,11 +483,11 @@ public abstract class AbstractMLPlayer extends AbstractAIPlayer implements AutoC
             }
 
         } catch (Exception e) {
-            rejectFallback("Card play inference failed", e);
+            inferencePolicy.rejectFallback("Card play inference failed", e);
             logger.error("Card play transformer error, falling back to random", e);
         }
 
-        rejectFallback("Card play returned no candidate", null);
+        inferencePolicy.rejectFallback("Card play returned no candidate", null);
         logger.warn("Using random fallback for playCard");
         return playable.get(random.nextInt(playable.size()));
     }
